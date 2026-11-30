@@ -2,7 +2,18 @@
 
 A Rust log pre-processing gateway that sits between log shippers and Loki. It is being built to turn raw Apache, SSH, Hadoop and never-seen-before logs into structured fields and templates, clean PII out of them, and explain what went wrong.
 
-Status: scaffold. Logs flow end to end (Alloy, gateway, Loki, Grafana) unparsed, and the web app runs on fixture data.
+## Status
+
+| Part | State |
+|---|---|
+| Template mining, header parsing (Apache access and error, OpenSSH, Hadoop), detection | works |
+| Pipeline to Loki, Postgres persistence, REST and WebSocket | works |
+| Format learning, template naming, Ask | wired, with the mock AI only: Ask answers are canned |
+| Live LLM client | in `sutra-ai`, not wired into the gateway yet |
+| Live demo sources | Apache only |
+| PII cleaning, incidents, benchmarks | not built yet |
+
+The web app shows fixtures by default. Set `SUTRA_FIXTURE_ROUTES=0` in `.env` for real data.
 
 ## Quickstart
 
@@ -21,7 +32,13 @@ Needs Docker with Compose v2. For development also Rust stable (1.88 or newer), 
 
 ## Benchmarks
 
-Not measured yet.
+Grouping accuracy on the LogHub 2k samples with the default parameters, message part of each line only (`cargo test -p sutra-core --test loghub -- --nocapture`):
+
+| Apache | OpenSSH | Hadoop | Zookeeper |
+|---|---|---|---|
+| 1.000 | 0.788 | 0.963 | 0.967 |
+
+Parsing accuracy and throughput are not measured yet.
 
 ## Data
 

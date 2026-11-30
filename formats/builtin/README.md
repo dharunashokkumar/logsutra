@@ -1,1 +1,1 @@
-Builtin format specs land here in D3: `apache_error`, `apache_access`, `openssh`, `hadoop`.
+Builtin format specs: `apache_error`, `apache_access`, `openssh`, `hadoop`. They are validated at startup, and an invalid one stops the gateway. Learned formats go to `formats/learned/`, where an invalid file is skipped with a warning.
