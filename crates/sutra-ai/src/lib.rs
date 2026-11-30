@@ -8,6 +8,7 @@ pub mod config;
 pub mod extract;
 pub mod learner;
 pub mod limiter;
+pub mod live;
 pub mod mock;
 pub mod store;
 
@@ -16,6 +17,7 @@ pub use config::{ApiKey, LlmConfig};
 pub use extract::extract_json;
 pub use learner::LlmFormatLearner;
 pub use limiter::RateLimiter;
+pub use live::{LiveAi, build};
 pub use mock::MockAi;
 pub use store::{LlmStore, MemoryStore};
 
