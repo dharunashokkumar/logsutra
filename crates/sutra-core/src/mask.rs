@@ -175,16 +175,23 @@ fn find_spans(content: &str) -> Vec<Span> {
         if !content.bytes().any(rule.needs) {
             continue;
         }
+        // Both lists are in line order. Merging keeps this linear; inserting would not.
+        let mut merged = Vec::with_capacity(spans.len());
+        let mut earlier = spans.into_iter().peekable();
         for m in rule.regex.find_iter(content) {
             let Some((start, end)) = (rule.check)(content, m.start(), m.end()) else {
                 continue;
             };
-            let at = spans.partition_point(|s| s.end <= start);
-            if spans.get(at).is_none_or(|s| s.start >= end) {
+            while let Some(span) = earlier.next_if(|s| s.end <= start) {
+                merged.push(span);
+            }
+            if earlier.peek().is_none_or(|s| s.start >= end) {
                 let tag = rule.tag;
-                spans.insert(at, Span { start, end, tag });
+                merged.push(Span { start, end, tag });
             }
         }
+        merged.extend(earlier);
+        spans = merged;
     }
     spans
 }
@@ -271,7 +278,7 @@ fn check_number(content: &str, start: usize, end: usize) -> Option<(usize, usize
     if !suffix.is_empty() && !UNITS.iter().any(|u| u.eq_ignore_ascii_case(suffix)) {
         return None;
     }
-    if prev == Some('-') {
+    if matches!(prev, Some('-' | '+')) {
         let sign = start - 1;
         let lead = before(content, sign);
         if lead.is_none_or(|c| c.is_whitespace() || "=:([{,\"'".contains(c)) {

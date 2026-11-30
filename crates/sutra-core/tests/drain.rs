@@ -260,3 +260,10 @@ fn generic_records_carry_numbered_params() {
         .collect();
     assert_eq!(params, [("param_1", "22"), ("param_2", "10.0.0.1")]);
 }
+
+#[test]
+fn the_size_limit_counts_the_spaces_between_tokens() {
+    let mut d = drain();
+    let line = ["x".repeat(2048), "y".repeat(2048)].join(" ");
+    assert_eq!(add(&mut d, &line).template_id, "openssh:T0000");
+}

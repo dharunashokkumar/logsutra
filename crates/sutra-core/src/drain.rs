@@ -118,7 +118,7 @@ impl Drain {
             self.generalize(index, tokens);
             return self.matched(index, tokens, false);
         }
-        let bytes: usize = tokens.iter().map(|t| t.shape.len()).sum();
+        let bytes: usize = tokens.iter().map(|t| t.shape.len() + 1).sum();
         if self.clusters.len() >= self.config.max_clusters || bytes > MAX_TEMPLATE_BYTES {
             return self.catch_all(tokens);
         }
