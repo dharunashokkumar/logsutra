@@ -329,6 +329,20 @@ impl Registry {
             lps_series,
         }
     }
+
+    /// Keeps `unsaved` small while Postgres is away: everything before `minute` moves into the
+    /// oldest entry that stays.
+    pub fn merge_unsaved(&self, minute: i64) {
+        for t in self.templates.write().unwrap().values_mut() {
+            let kept = t.unsaved.split_off(&minute);
+            let old = std::mem::replace(&mut t.unsaved, kept);
+            let Some(&newest) = old.keys().next_back() else {
+                continue;
+            };
+            let target = t.unsaved.keys().next().copied().unwrap_or(newest);
+            *t.unsaved.entry(target).or_default() += old.values().sum::<u64>();
+        }
+    }
 }
 
 #[cfg(test)]
