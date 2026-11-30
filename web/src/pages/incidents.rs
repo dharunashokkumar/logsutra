@@ -4,8 +4,6 @@
 //! Live updates never reorder what the user is reading: an incident already on screen is
 //! updated in place (summary arrived, closed), and new incidents wait behind a "show" button.
 
-use futures::StreamExt;
-use gloo_net::websocket::{Message, futures::WebSocket};
 use leptos::{prelude::*, task::spawn_local};
 use serde_json::json;
 use sutra_types::{AnomalyFact, AnomalyKind, Incident, IncidentStatus, LiveEvent, Severity};
@@ -28,18 +26,10 @@ pub fn Page() -> impl IntoView {
         });
         let _ = set_loaded.try_set(Some(result));
     });
-    spawn_local(async move {
-        let Some(mut ws) = api::live_url().and_then(|url| WebSocket::open(&url).ok()) else {
-            return;
-        };
-        while let Some(Ok(Message::Text(text))) = ws.next().await {
-            let Ok(LiveEvent::Incident(incident)) = serde_json::from_str(&text) else {
-                continue;
-            };
-            // `try_update` returns None once the page is gone, which also closes the socket.
-            if arrive(shown, waiting, *incident).is_none() {
-                return;
-            }
+    // The shared `/api/live` socket; the subscription ends when the page is left.
+    api::use_live().subscribe(move |event| {
+        if let LiveEvent::Incident(incident) = event {
+            let _ = arrive(shown, waiting, (**incident).clone());
         }
     });
 
