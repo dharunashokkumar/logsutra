@@ -1,0 +1,35 @@
+{
+  "id": "apache_access",
+  "name": "Apache access log (combined)",
+  "origin": "builtin",
+  "line_regex": "^(?P<client>\\S+) \\S+ (?P<user>\\S+) \\[(?P<ts>[^\\]]+)\\] (?P<content>\"(?:[^\"\\\\]|\\\\.)*\" (?P<status>\\d{3}) (?:\\d+|-) \"(?:[^\"\\\\]|\\\\.)*\" \"(?:[^\"\\\\]|\\\\.)*\")$",
+  "ts_format": "%d/%b/%Y:%H:%M:%S %z",
+  "ts_field": "ts",
+  "severity_field": "status",
+  "content_field": "content",
+  "fields": [
+    {
+      "name": "client",
+      "description": "client address",
+      "sensitive": true
+    },
+    {
+      "name": "user",
+      "description": "authenticated user",
+      "sensitive": true
+    },
+    {
+      "name": "status",
+      "description": "HTTP status code, sets the severity",
+      "sensitive": false
+    }
+  ],
+  "sensitive_params": [
+    "client",
+    "user"
+  ],
+  "samples": [
+    "198.51.100.23 - - [05/Dec/2026:10:15:04 +0000] \"GET /.env HTTP/1.1\" 404 196 \"-\" \"curl/8.5.0\"",
+    "198.51.100.23 - - [05/Dec/2026:10:15:04 +0000] \"GET /\\\"x HTTP/1.1\" 304 - \"-\" \"Mozilla/5.0 (X11; Linux x86_64) Firefox/145.0\""
+  ]
+}
