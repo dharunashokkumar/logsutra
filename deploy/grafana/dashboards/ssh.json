@@ -1,7 +1,7 @@
 {
   "uid": "ssh",
   "title": "Security / SSH",
-  "description": "Failed and accepted SSH logins, top source IPs and users.",
+  "description": "Failed and accepted SSH logins, top source IPs and users. Fixed to the last 15 minutes; top-N tables cover the last hour.",
   "tags": [
     "logsutra"
   ],
@@ -15,6 +15,7 @@
     "to": "now"
   },
   "timepicker": {
+    "hidden": true,
     "refresh_intervals": [
       "5s",
       "10s",
@@ -44,7 +45,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "sum(count_over_time({service=\"demo-ssh\"} |= \"Failed password\" [1m]))",
+          "expr": "sum(count_over_time({service=\"demo-ssh\"} |= \"]: Failed password for \" | keep service [1m]))",
           "queryType": "range",
           "legendFormat": "failed"
         },
@@ -54,7 +55,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "sum(count_over_time({service=\"demo-ssh\"} |= \"Invalid user\" [1m]))",
+          "expr": "sum(count_over_time({service=\"demo-ssh\"} |= \"]: Invalid user \" | keep service [1m]))",
           "queryType": "range",
           "legendFormat": "invalid user"
         },
@@ -64,7 +65,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "sum(count_over_time({service=\"demo-ssh\"} |= \"Accepted\" [1m]))",
+          "expr": "sum(count_over_time({service=\"demo-ssh\"} |~ \"\\\\]: Accepted (password|publickey) for \" | keep service [1m]))",
           "queryType": "range",
           "legendFormat": "accepted"
         }
@@ -82,96 +83,6 @@
           }
         },
         "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "TRACE"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#71717a"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "DEBUG"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#a1a1aa"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "INFO"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#22d3ee"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "WARN"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#f59e0b"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "ERROR"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#ef4444"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "FATAL"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#a855f7"
-                }
-              }
-            ]
-          },
           {
             "matcher": {
               "id": "byName",
@@ -236,7 +147,7 @@
       "id": 2,
       "type": "table",
       "title": "Top source IPs, failed logins",
-      "description": "Source addresses as stored in Loki. When the gateway pseudonymizes them (ip_xxxxxx), one address keeps one token, so an attacker still stands out. Last hour, whatever the time picker says.",
+      "description": "Source addresses as stored in Loki. When the gateway pseudonymizes them (ip_xxxxxx), one address keeps one token, so an attacker still stands out. Last hour.",
       "datasource": {
         "type": "loki",
         "uid": "loki"
@@ -254,7 +165,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "topk(10, sum by (src_ip) (count_over_time({service=\"demo-ssh\"} |= \"Failed password\" | regexp `from (?P<src_ip>\\S+) port` | __error__=\"\" [1h])))",
+          "expr": "topk(10, sum by (src_ip) (count_over_time({service=\"demo-ssh\"} |= \"]: Failed password for \" | regexp `from (?P<src_ip>\\S+) port` | __error__=\"\" | keep src_ip [1h])))",
           "queryType": "instant",
           "legendFormat": "{{src_ip}}"
         }
@@ -336,7 +247,7 @@
       "id": 3,
       "type": "table",
       "title": "Top users tried, failed logins",
-      "description": "Last hour, whatever the time picker says.",
+      "description": "Last hour.",
       "datasource": {
         "type": "loki",
         "uid": "loki"
@@ -354,7 +265,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "topk(10, sum by (user) (count_over_time({service=\"demo-ssh\"} |= \"Failed password\" | regexp `for (invalid user )?(?P<user>\\S+) from` | __error__=\"\" [1h])))",
+          "expr": "topk(10, sum by (user) (count_over_time({service=\"demo-ssh\"} |= \"]: Failed password for \" | regexp `for (invalid user )?(?P<user>\\S+) from` | __error__=\"\" | keep user [1h])))",
           "queryType": "instant",
           "legendFormat": "{{user}}"
         }
@@ -453,7 +364,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "{service=\"demo-ssh\"} |~ \"Failed password|Invalid user|Accepted\"",
+          "expr": "{service=\"demo-ssh\"} |~ \"\\\\]: (Failed password for|Invalid user|Accepted (password|publickey) for) \"",
           "queryType": "range"
         }
       ],

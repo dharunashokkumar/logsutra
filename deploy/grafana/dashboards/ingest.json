@@ -1,7 +1,7 @@
 {
   "uid": "ingest",
   "title": "Ingest overview",
-  "description": "Every source: rate, parse rate, formats and severities.",
+  "description": "Every source: rate, parse rate, formats and severities. Fixed to the last 15 minutes; top-N tables cover the last hour.",
   "tags": [
     "logsutra"
   ],
@@ -15,6 +15,7 @@
     "to": "now"
   },
   "timepicker": {
+    "hidden": true,
     "refresh_intervals": [
       "5s",
       "10s",
@@ -44,7 +45,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "sum by (service) (rate({service=~\".+\"}[1m]))",
+          "expr": "sum by (service) (rate({service=~\".+\"} | keep service [1m]))",
           "queryType": "range",
           "legendFormat": "{{service}}"
         }
@@ -61,143 +62,7 @@
             }
           }
         },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "TRACE"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#71717a"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "DEBUG"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#a1a1aa"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "INFO"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#22d3ee"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "WARN"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#f59e0b"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "ERROR"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#ef4444"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "FATAL"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#a855f7"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "failed"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#ef4444"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "invalid user"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#f59e0b"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "accepted"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#22c55e"
-                }
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "options": {
         "legend": {
@@ -233,7 +98,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "sum(count_over_time({service=~\".+\", format!=\"unknown\"}[1h])) / sum(count_over_time({service=~\".+\"}[1h]))",
+          "expr": "sum(count_over_time({service=~\".+\", format!=\"unknown\"} | keep service [1h])) / sum(count_over_time({service=~\".+\"} | keep service [1h]))",
           "queryType": "instant"
         }
       ],
@@ -265,7 +130,7 @@
       "id": 4,
       "type": "table",
       "title": "Lines by format (last hour)",
-      "description": "Last hour, whatever the time picker says.",
+      "description": "Last hour.",
       "datasource": {
         "type": "loki",
         "uid": "loki"
@@ -283,7 +148,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "sum by (format) (count_over_time({service=~\".+\"}[1h]))",
+          "expr": "sum by (format) (count_over_time({service=~\".+\"} | keep format [1h]))",
           "queryType": "instant",
           "legendFormat": "{{format}}"
         }
@@ -416,7 +281,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "sum by (severity) (count_over_time({service=~\".+\"}[1m]))",
+          "expr": "sum by (severity) (count_over_time({service=~\".+\"} | keep severity [1m]))",
           "queryType": "range",
           "legendFormat": "{{severity}}"
         }
@@ -520,51 +385,6 @@
                 "value": {
                   "mode": "fixed",
                   "fixedColor": "#a855f7"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "failed"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#ef4444"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "invalid user"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#f59e0b"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "accepted"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#22c55e"
                 }
               }
             ]

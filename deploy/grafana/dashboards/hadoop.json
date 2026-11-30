@@ -1,7 +1,7 @@
 {
   "uid": "hadoop",
   "title": "Hadoop",
-  "description": "Hadoop replay: levels and the most frequent templates.",
+  "description": "Hadoop replay: levels and the most frequent templates. Fixed to the last 15 minutes; top-N tables cover the last hour.",
   "tags": [
     "logsutra"
   ],
@@ -15,6 +15,7 @@
     "to": "now"
   },
   "timepicker": {
+    "hidden": true,
     "refresh_intervals": [
       "5s",
       "10s",
@@ -44,7 +45,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "sum by (severity) (count_over_time({service=\"demo-hadoop\"}[1m]))",
+          "expr": "sum by (severity) (count_over_time({service=\"demo-hadoop\"} | keep severity [1m]))",
           "queryType": "range",
           "legendFormat": "{{severity}}"
         }
@@ -151,51 +152,6 @@
                 }
               }
             ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "failed"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#ef4444"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "invalid user"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#f59e0b"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "accepted"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#22c55e"
-                }
-              }
-            ]
           }
         ]
       },
@@ -215,7 +171,7 @@
       "id": 2,
       "type": "table",
       "title": "Top templates (last hour)",
-      "description": "template_id is structured metadata set by the gateway. Last hour, whatever the time picker says.",
+      "description": "template_id is structured metadata set by the gateway. Last hour.",
       "datasource": {
         "type": "loki",
         "uid": "loki"
@@ -233,7 +189,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "topk(10, sum by (template_id) (count_over_time({service=\"demo-hadoop\"} | template_id!=\"\" [1h])))",
+          "expr": "topk(10, sum by (template_id) (count_over_time({service=\"demo-hadoop\"} | template_id!=\"\" | keep template_id [1h])))",
           "queryType": "instant",
           "legendFormat": "{{template_id}}"
         }
