@@ -50,12 +50,18 @@ source's first 20 lines.
 - **The prompt says**: Rust `regex` has **no lookaround and no backreferences**; use
   `(?P<name>…)` groups, anchor with `^…$`, keep the header in groups and the rest in `content`;
   chrono `ts_format` hints; flag user names, operator ids, emails, tokens and client addresses as
-  sensitive. Examples: a billing service (a `user=` id flagged sensitive) and a pump controller.
+  sensitive. Examples: a billing service (a `user=` id in its own group, flagged sensitive) and a
+  pump controller.
 - **Checked in Rust**:
   - the regex is at most 2,000 characters, compiles with a 1 MB size limit, and has no lookaround or backreference (a clear message for each)
-  - the `content`, `ts` and severity groups exist
+  - it starts with `^` and ends with `$`, with no `|` outside a group
+  - the `content`, `ts` and severity groups exist, plus at least one group besides `content`
+  - it is not a catch-all: a regex that matches `""`, `"x"` and `"hello world"` is rejected,
+    because the gateway tries learned formats on every new source
   - the `id` is 1 to 48 characters of `[a-z0-9_]` (it becomes a file name)
   - names are unique snake_case
+  - every sensitive name is a group of the regex or a `name=` key in the content, because
+    values are cleaned by name; sensitive fields are also listed in `sensitive_params`
   - it matches at least 80% of the samples
   - `ts_format` parses the `ts` group of every matching sample
 - **Then**: the gateway checks the spec again against the original lines, renames it
