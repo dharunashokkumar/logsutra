@@ -50,8 +50,49 @@ pub async fn sources() -> Result<Vec<SourceStatus>, String> {
     get("/sources").await
 }
 
-pub async fn templates() -> Result<Vec<TemplateInfo>, String> {
-    get("/templates").await
+/// Server-side search (`q`, case-insensitive substring of the template) and sort.
+pub async fn templates(
+    q: String,
+    sort: TemplateSort,
+    limit: usize,
+) -> Result<Vec<TemplateInfo>, String> {
+    let sort = match sort {
+        TemplateSort::Count => "count",
+        TemplateSort::Recent => "recent",
+    };
+    get(&format!(
+        "/templates?q={}&sort={sort}&limit={limit}",
+        encode(&q)
+    ))
+    .await
+}
+
+/// Template ids contain `:`, so the id is encoded in the path.
+pub async fn template(id: String) -> Result<TemplateDetail, String> {
+    get(&format!("/templates/{}", encode(&id))).await
+}
+
+/// Percent-encoding like JavaScript's `encodeURIComponent`.
+pub fn encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 3);
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z'
+            | b'a'..=b'z'
+            | b'0'..=b'9'
+            | b'-'
+            | b'_'
+            | b'.'
+            | b'!'
+            | b'~'
+            | b'*'
+            | b'\''
+            | b'('
+            | b')' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
 }
 
 pub async fn incidents() -> Result<Vec<Incident>, String> {
