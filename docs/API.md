@@ -1,6 +1,6 @@
 # REST API
 
-Mirrors `crates/sutra-types`, which is the source of truth. Base path `/api`, all JSON. Errors are `{"error": "..."}` with a non-2xx status. With `SUTRA_FIXTURE_ROUTES=1` every route answers from `fixtures/api/`; with `0` from the registry and Loki (incidents stay empty until D10).
+Mirrors `crates/sutra-types`, which is the source of truth. Base path `/api`, all JSON. Errors are `{"error": "..."}` with a non-2xx status. With `SUTRA_FIXTURE_ROUTES=1` the routes answer from the fixture in the table (`/health` is always real); with `0` from the registry and Loki. Incidents stay empty until D10, `/bench` is a placeholder until D11, and `/ask` uses whichever AI is configured, which is the mock for now.
 
 | Method and path | Type | Fixture |
 |---|---|---|
@@ -22,7 +22,7 @@ Mirrors `crates/sutra-types`, which is the source of truth. Base path `/api`, al
 
 `LiveEvent` is tagged: `{"type": "record" | "source_status" | "incident", "data": {...}}`. `sample=n` sends one record out of every `n`; status and incident events are always sent. A browser must connect from the same origin.
 
-Ingest is outside `/api`: `POST /loki/api/v1/push` takes Loki's protobuf + snappy or JSON body. It answers 204, 400 for a malformed body, and 503 when the queue is full so the shipper retries. Caddy does not expose it publicly.
+Ingest is outside `/api`: `POST /loki/api/v1/push` takes Loki's protobuf + snappy or JSON body. It answers 204, 400 for a malformed body, 503 when the queue is full so the shipper retries, and 413 for a push that would not fit into empty queues. Caddy does not expose it publicly.
 
 `GET /bench` is an addition to the contract table in issue #1: the Benchmarks page needs a route for `bench.json`.
 
