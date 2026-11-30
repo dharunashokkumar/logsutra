@@ -8,7 +8,8 @@ use sutra_types::{SourceStatus, StatsOverview};
 use crate::{
     api,
     components::{
-        Badge, Card, Column, DataTable, GrafanaPanel, Kpi, Sparkline, Title, Tone, loaded,
+        Badge, Card, Column, DataTable, ErrorBox, GrafanaPanel, Kpi, Skeleton, Sparkline, Title,
+        Tone,
     },
 };
 
@@ -33,15 +34,32 @@ pub fn Page() -> impl IntoView {
     let grafana = LocalResource::new(api::grafana_up);
     let grafana = Signal::derive(move || grafana.get());
 
+    // One banner for both calls instead of an error box per section.
+    let error = move || {
+        let err = match (stats.get(), sources.get()) {
+            (Some(Err(e)), _) | (_, Some(Err(e))) => e,
+            _ => return None,
+        };
+        Some(view! {
+            <div class="mb-6">
+                <ErrorBox message=format!(
+                    "Cannot reach the gateway ({err}). Retrying every {} s; this page recovers by itself.",
+                    REFRESH.as_secs(),
+                ) />
+            </div>
+        })
+    };
+
     view! {
         <Title text="Overview" />
+        {error}
         <section aria-label="Key numbers" class="mb-6">
-            {loaded(stats, kpis)}
+            {quiet(stats, kpis)}
         </section>
         <div class="mb-6 grid grid-cols-3 gap-4">
-            <section aria-label="Ingest rate">{loaded(stats, ingest)}</section>
+            <section aria-label="Ingest rate">{quiet(stats, ingest)}</section>
             <section aria-label="Sources" class="col-span-2">
-                {loaded(sources, sources_table)}
+                {quiet(sources, sources_table)}
             </section>
         </div>
         <div class="grid grid-cols-2 gap-4">
@@ -53,6 +71,28 @@ pub fn Page() -> impl IntoView {
             />
             <GrafanaPanel title="Latest raw lines" dashboard="ingest" panel=2 available=grafana />
         </div>
+    }
+}
+
+/// Like `loaded`, but errors render nothing: the page shows one banner for them.
+fn quiet<T, V>(
+    res: LocalResource<Result<T, String>>,
+    render: impl Fn(T) -> V + Copy + Send + 'static,
+) -> impl IntoView
+where
+    T: Clone + 'static,
+    V: IntoView + 'static,
+{
+    move || match res.get() {
+        None => view! {
+            <div role="status">
+                <span class="sr-only">"Loading"</span>
+                <Skeleton class="h-24 w-full" />
+            </div>
+        }
+        .into_any(),
+        Some(Err(_)) => ().into_any(),
+        Some(Ok(v)) => render(v).into_any(),
     }
 }
 
