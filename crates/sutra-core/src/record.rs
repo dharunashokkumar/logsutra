@@ -40,3 +40,36 @@ pub fn generic_record(
         anomaly: None,
     }
 }
+
+/// The record for a line whose header matched `spec`. `m` is Drain's match on `header.content`;
+/// `names` has one entry per `<*>` or is ignored. Placeholder until D3.
+pub fn build_record(
+    spec: &sutra_types::FormatSpec,
+    header: crate::format::Header,
+    m: &crate::drain::Match,
+    names: Option<&[sutra_types::NamedParam]>,
+    service: &str,
+    host: &str,
+    raw: &str,
+) -> Record {
+    let _ = names;
+    Record {
+        ts: header.ts,
+        ts_raw: header.ts_raw,
+        source: Source {
+            service: service.to_owned(),
+            host: host.to_owned(),
+            format: spec.id.clone(),
+            format_origin: spec.origin,
+        },
+        severity: header.severity,
+        template_id: m.template_id.clone(),
+        template: m.template.clone(),
+        params: BTreeMap::new(),
+        fields: header.fields,
+        message: header.content,
+        raw: raw.to_owned(),
+        clean: CleanInfo::default(),
+        anomaly: None,
+    }
+}

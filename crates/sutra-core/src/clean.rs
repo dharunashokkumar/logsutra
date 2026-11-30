@@ -22,6 +22,13 @@ pub fn pseudonym(secret: &[u8], prefix: &str, value: &str) -> String {
     )
 }
 
+/// Replaces values with fakes of the same shape, so samples can be shown to an LLM: addresses,
+/// emails and tokens change, structure and length do not. Placeholder until D7.
+pub fn mask_for_llm(secret: &[u8], line: &str) -> String {
+    let _ = secret;
+    "x".repeat(line.chars().count())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

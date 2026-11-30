@@ -9,6 +9,7 @@ description = "Ingest, pipeline, Loki forwarding, Postgres, REST and WebSocket."
 [dependencies]
 sutra-types.workspace = true
 sutra-ai.workspace = true
+sutra-core.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true
 axum.workspace = true

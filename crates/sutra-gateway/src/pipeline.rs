@@ -1,7 +1,5 @@
 //! Phase 0: every line goes to Loki raw, labelled `format="unknown"`. Parsing arrives with D4.
 
-use std::sync::atomic::Ordering;
-
 use crate::{ingest::Line, loki, state::App};
 
 const KEPT_LABELS: [&str; 2] = ["service", "host"];
@@ -21,7 +19,7 @@ pub fn accept(app: &App, lines: Vec<Line>) -> Result<(), &'static str> {
         line.labels.insert("format".into(), "unknown".into());
         permit.send(line);
     }
-    app.lines_total.fetch_add(n as u64, Ordering::Relaxed);
+    app.registry.count_lines(n as u64);
     Ok(())
 }
 
