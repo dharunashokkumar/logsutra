@@ -258,6 +258,21 @@ impl Registry {
         self.sources.write().unwrap().insert(key, status);
     }
 
+    /// Changes one known source atomically: the pipeline owns `lines`, `last_seen` and
+    /// `match_rate`, the AI worker moves `learning` to `learned` or `generic`.
+    pub fn update_source(
+        &self,
+        service: &str,
+        host: &str,
+        change: impl FnOnce(&mut SourceStatus),
+    ) -> Option<SourceStatus> {
+        let key = (service.to_owned(), host.to_owned());
+        let mut sources = self.sources.write().unwrap();
+        let status = sources.get_mut(&key)?;
+        change(status);
+        Some(status.clone())
+    }
+
     pub fn source(&self, service: &str, host: &str) -> Option<SourceStatus> {
         let key = (service.to_owned(), host.to_owned());
         self.sources.read().unwrap().get(&key).cloned()
