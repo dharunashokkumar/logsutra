@@ -1,0 +1,47 @@
+[
+  {
+    "service": "demo-apache",
+    "host": "apache-01",
+    "format": "apache_access",
+    "status": "known",
+    "lines": 48211,
+    "last_seen": "2026-12-05T10:15:04Z",
+    "match_rate": 0.998
+  },
+  {
+    "service": "demo-ssh",
+    "host": "ssh-01",
+    "format": "openssh",
+    "status": "known",
+    "lines": 12904,
+    "last_seen": "2026-12-05T10:15:05Z",
+    "match_rate": 1.0
+  },
+  {
+    "service": "demo-hadoop",
+    "host": "hadoop-01",
+    "format": "hadoop",
+    "status": "known",
+    "lines": 90233,
+    "last_seen": "2026-12-05T10:15:05Z",
+    "match_rate": 0.994
+  },
+  {
+    "service": "demo-groundstation",
+    "host": "gs-07",
+    "format": "groundstation",
+    "status": "learned",
+    "lines": 1420,
+    "last_seen": "2026-12-05T10:15:05Z",
+    "match_rate": 1.0
+  },
+  {
+    "service": "demo-zookeeper",
+    "host": "zk-01",
+    "format": null,
+    "status": "learning",
+    "lines": 20,
+    "last_seen": "2026-12-05T10:15:05Z",
+    "match_rate": 0.0
+  }
+]

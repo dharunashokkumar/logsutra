@@ -1,0 +1,23 @@
+// Wire-compatible subset of Loki's push.proto. Timestamp has the same layout as
+// google.protobuf.Timestamp, so no well-known-type crate is needed.
+syntax = "proto3";
+package logproto;
+
+message PushRequest { repeated Stream streams = 1; }
+message Stream {
+  string labels = 1;
+  repeated Entry entries = 2;
+}
+message Entry {
+  Timestamp timestamp = 1;
+  string line = 2;
+  repeated LabelPair structured_metadata = 3;
+}
+message Timestamp {
+  int64 seconds = 1;
+  int32 nanos = 2;
+}
+message LabelPair {
+  string name = 1;
+  string value = 2;
+}

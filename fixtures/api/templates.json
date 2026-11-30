@@ -1,0 +1,116 @@
+[
+  {
+    "id": "openssh:T0007",
+    "format": "openssh",
+    "template": "Failed password for <user> from <src_ip> port <port> ssh2",
+    "count": 8122,
+    "first_seen": "2026-12-05T08:00:00Z",
+    "last_seen": "2026-12-05T10:15:00Z",
+    "param_names": [
+      "user",
+      "src_ip",
+      "port"
+    ]
+  },
+  {
+    "id": "openssh:T0003",
+    "format": "openssh",
+    "template": "Invalid user <user> from <src_ip>",
+    "count": 1904,
+    "first_seen": "2026-12-05T08:00:01Z",
+    "last_seen": "2026-12-05T10:15:01Z",
+    "param_names": [
+      "user",
+      "src_ip"
+    ]
+  },
+  {
+    "id": "openssh:T0011",
+    "format": "openssh",
+    "template": "Accepted password for <user> from <src_ip> port <port> ssh2",
+    "count": 312,
+    "first_seen": "2026-12-05T08:00:02Z",
+    "last_seen": "2026-12-05T10:15:02Z",
+    "param_names": [
+      "user",
+      "src_ip",
+      "port"
+    ]
+  },
+  {
+    "id": "apache_access:T0001",
+    "format": "apache_access",
+    "template": "\"GET <path> HTTP/1.1\" <status> <bytes> <referer> <agent>",
+    "count": 40117,
+    "first_seen": "2026-12-05T08:00:03Z",
+    "last_seen": "2026-12-05T10:15:03Z",
+    "param_names": [
+      "path",
+      "status",
+      "bytes",
+      "referer",
+      "agent"
+    ]
+  },
+  {
+    "id": "apache_error:T0002",
+    "format": "apache_error",
+    "template": "[client <client>] File does not exist: <path>",
+    "count": 1822,
+    "first_seen": "2026-12-05T08:00:04Z",
+    "last_seen": "2026-12-05T10:15:04Z",
+    "param_names": [
+      "client",
+      "path"
+    ]
+  },
+  {
+    "id": "hadoop:T0015",
+    "format": "hadoop",
+    "template": "Progress of TaskAttempt <attempt_id> is : <progress>",
+    "count": 30911,
+    "first_seen": "2026-12-05T08:00:05Z",
+    "last_seen": "2026-12-05T10:15:05Z",
+    "param_names": [
+      "attempt_id",
+      "progress"
+    ]
+  },
+  {
+    "id": "hadoop:T0021",
+    "format": "hadoop",
+    "template": "Address change detected. Old: <old_addr> New: <new_addr>",
+    "count": 2210,
+    "first_seen": "2026-12-05T08:00:06Z",
+    "last_seen": "2026-12-05T10:15:00Z",
+    "param_names": [
+      "old_addr",
+      "new_addr"
+    ]
+  },
+  {
+    "id": "hadoop:T0004",
+    "format": "hadoop",
+    "template": "Executing with tokens:",
+    "count": 118,
+    "first_seen": "2026-12-05T08:00:07Z",
+    "last_seen": "2026-12-05T10:15:01Z",
+    "param_names": []
+  },
+  {
+    "id": "groundstation:T0001",
+    "format": "groundstation",
+    "template": "SAT=<satellite>|AZ=<azimuth>|EL=<elevation>|SNR=<snr_db>dB|EVT=<event>|OP=<operator>",
+    "count": 1420,
+    "first_seen": "2026-12-05T08:00:08Z",
+    "last_seen": "2026-12-05T10:15:02Z",
+    "param_names": [
+      "satellite",
+      "azimuth",
+      "elevation",
+      "snr_db",
+      "event",
+      "operator"
+    ]
+  }
+]

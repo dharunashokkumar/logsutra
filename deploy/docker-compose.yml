@@ -1,0 +1,122 @@
+name: logsutra
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "2" }
+
+services:
+  caddy:
+    image: caddy:2
+    ports: ["${SUTRA_BIND:-127.0.0.1}:8080:8080"]
+    volumes: ["./caddy/Caddyfile:/etc/caddy/Caddyfile:ro,z"]
+    depends_on: [gateway, grafana]
+    restart: unless-stopped
+    logging: *logging
+
+  gateway:
+    build: { context: .., dockerfile: Dockerfile }
+    image: logsutra-gateway
+    environment:
+      SUTRA_LISTEN: 0.0.0.0:8081
+      SUTRA_LOKI_URL: http://loki:3100
+      DATABASE_URL: postgres://logsutra:${POSTGRES_PASSWORD:-logsutra}@postgres:5432/logsutra
+      SUTRA_FIXTURE_ROUTES: ${SUTRA_FIXTURE_ROUTES:-1}
+      SUTRA_LLM_MODE: ${SUTRA_LLM_MODE:-mock}
+      SUTRA_LLM_BASE_URL: ${SUTRA_LLM_BASE_URL:-https://openrouter.ai/api/v1}
+      SUTRA_LLM_API_KEY: ${SUTRA_LLM_API_KEY:-}
+      SUTRA_LLM_MODELS: ${SUTRA_LLM_MODELS:-}
+      SUTRA_PSEUDONYM_SECRET: ${SUTRA_PSEUDONYM_SECRET:-change-me}
+    depends_on:
+      postgres: { condition: service_healthy }
+      loki: { condition: service_started }
+    restart: unless-stopped
+    mem_limit: 512m
+    logging: *logging
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: logsutra
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-logsutra}
+      POSTGRES_DB: logsutra
+    volumes: ["postgres-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U logsutra"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    mem_limit: 256m
+    logging: *logging
+
+  loki:
+    image: grafana/loki:3.7.11
+    command: ["-config.file=/etc/loki/config.yaml"]
+    volumes: ["./loki/config.yaml:/etc/loki/config.yaml:ro,z", "loki-data:/loki"]
+    restart: unless-stopped
+    mem_limit: 768m
+    logging: *logging
+
+  grafana:
+    image: grafana/grafana:13.3.2
+    environment:
+      GF_SERVER_ROOT_URL: "%(protocol)s://%(domain)s/grafana/"
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_SECURITY_ALLOW_EMBEDDING: "true"
+      GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "true"
+      GF_EXPLORE_ENABLED: "true"
+      GF_USERS_VIEWERS_CAN_EDIT: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      # Start without network access: no preinstalled plugin downloads.
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro,z
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro,z
+    depends_on: [loki]
+    restart: unless-stopped
+    mem_limit: 512m
+    logging: *logging
+
+  alloy:
+    image: grafana/alloy:v1.22.0
+    command: ["run", "--storage.path=/var/lib/alloy", "--disable-reporting", "/etc/alloy/config.alloy"]
+    # Reads container logs through the Docker API. Root on the socket, so it is never exposed.
+    user: root
+    security_opt: ["label=disable"]
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy
+    depends_on: [gateway]
+    restart: unless-stopped
+    mem_limit: 384m
+    logging: *logging
+
+  demo-apache:
+    image: httpd:2.4
+    hostname: apache-01
+    labels: { logsutra.collect: "true", logsutra.host: apache-01 }
+    volumes: ["../demo/apache/httpd.conf:/usr/local/apache2/conf/httpd.conf:ro,z"]
+    restart: unless-stopped
+    mem_limit: 128m
+    logging: *logging
+
+  apache-traffic:
+    image: alpine:3.22
+    command: ["sh", "/traffic.sh"]
+    volumes: ["../demo/apache/traffic.sh:/traffic.sh:ro,z"]
+    depends_on: [demo-apache]
+    restart: unless-stopped
+    init: true
+    mem_limit: 32m
+    logging: *logging
+
+volumes:
+  postgres-data:
+  loki-data:
+  alloy-data:

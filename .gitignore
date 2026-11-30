@@ -1,0 +1,10 @@
+/target
+/web/target
+/web/dist
+.env
+.env.*
+!.env.example
+formats/learned/
+*.bak
+.claude/settings.local.json
+CLAUDE.md

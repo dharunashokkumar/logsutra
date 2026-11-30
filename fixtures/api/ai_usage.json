@@ -1,0 +1,7 @@
+{
+  "mode": "mock",
+  "calls_today": 0,
+  "daily_limit": 50,
+  "rpm_limit": 15,
+  "models": []
+}

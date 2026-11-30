@@ -1,0 +1,42 @@
+{
+  "generated_at": "2026-12-05T00:00:00Z",
+  "placeholder": true,
+  "accuracy": [
+    {
+      "dataset": "Apache",
+      "lines": 2000,
+      "grouping_accuracy": 0.0,
+      "parsing_accuracy": 0.0
+    },
+    {
+      "dataset": "OpenSSH",
+      "lines": 2000,
+      "grouping_accuracy": 0.0,
+      "parsing_accuracy": 0.0
+    },
+    {
+      "dataset": "Hadoop",
+      "lines": 2000,
+      "grouping_accuracy": 0.0,
+      "parsing_accuracy": 0.0
+    },
+    {
+      "dataset": "Zookeeper",
+      "lines": 2000,
+      "grouping_accuracy": 0.0,
+      "parsing_accuracy": 0.0
+    }
+  ],
+  "throughput": [
+    {
+      "engine": "logsutra",
+      "dataset": "Hadoop",
+      "lines_per_sec": 0.0
+    },
+    {
+      "engine": "drain3",
+      "dataset": "Hadoop",
+      "lines_per_sec": 0.0
+    }
+  ]
+}

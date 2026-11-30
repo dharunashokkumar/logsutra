@@ -1,0 +1,26 @@
+{
+  "Failed password for <*> from <*> port <*> ssh2": [
+    {
+      "name": "user",
+      "sensitive": true
+    },
+    {
+      "name": "src_ip",
+      "sensitive": true
+    },
+    {
+      "name": "port",
+      "sensitive": false
+    }
+  ],
+  "Invalid user <*> from <*>": [
+    {
+      "name": "user",
+      "sensitive": true
+    },
+    {
+      "name": "src_ip",
+      "sensitive": true
+    }
+  ]
+}

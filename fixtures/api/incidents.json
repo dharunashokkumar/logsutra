@@ -1,0 +1,105 @@
+[
+  {
+    "id": "inc-0001",
+    "source": "demo-ssh",
+    "started": "2026-12-05T10:14:30Z",
+    "ended": null,
+    "status": "open",
+    "facts": [
+      {
+        "kind": "spike",
+        "at": "2026-12-05T10:14:30Z",
+        "template_id": "openssh:T0007",
+        "template": "Failed password for <user> from <src_ip> port <port> ssh2",
+        "count": 1070,
+        "baseline": 20.3,
+        "score": 9.4,
+        "top_params": {
+          "src_ip": [
+            {
+              "value": "ip_7f3a9c",
+              "count": 1012
+            },
+            {
+              "value": "ip_19be02",
+              "count": 58
+            }
+          ],
+          "user": [
+            {
+              "value": "root",
+              "count": 702
+            },
+            {
+              "value": "admin",
+              "count": 201
+            }
+          ]
+        }
+      },
+      {
+        "kind": "error_burst",
+        "at": "2026-12-05T10:14:40Z",
+        "template_id": null,
+        "template": null,
+        "count": 640,
+        "baseline": 12.0,
+        "score": 53.3,
+        "top_params": {}
+      }
+    ],
+    "summary": null
+  },
+  {
+    "id": "inc-0000",
+    "source": "demo-ssh",
+    "started": "2026-12-05T09:02:10Z",
+    "ended": "2026-12-05T09:04:10Z",
+    "status": "closed",
+    "facts": [
+      {
+        "kind": "spike",
+        "at": "2026-12-05T09:02:10Z",
+        "template_id": "openssh:T0007",
+        "template": "Failed password for <user> from <src_ip> port <port> ssh2",
+        "count": 1070,
+        "baseline": 20.3,
+        "score": 9.4,
+        "top_params": {
+          "src_ip": [
+            {
+              "value": "ip_7f3a9c",
+              "count": 1012
+            },
+            {
+              "value": "ip_19be02",
+              "count": 58
+            }
+          ],
+          "user": [
+            {
+              "value": "root",
+              "count": 702
+            },
+            {
+              "value": "admin",
+              "count": 201
+            }
+          ]
+        }
+      }
+    ],
+    "summary": {
+      "title": "SSH password spray against demo-ssh",
+      "severity": "ERROR",
+      "what_happened": "Failed password attempts on demo-ssh rose from about 20 to over 1,000 per minute. Most came from a single source, ip_7f3a9c, trying several account names.",
+      "likely_cause": "Automated password spraying from one host.",
+      "affected": "demo-ssh (ssh-01); accounts root, admin, test, oracle",
+      "recommended_actions": [
+        "Block ip_7f3a9c at the firewall",
+        "Check for accepted logins from ip_7f3a9c",
+        "Disable password authentication and root login over SSH"
+      ]
+    }
+  }
+]

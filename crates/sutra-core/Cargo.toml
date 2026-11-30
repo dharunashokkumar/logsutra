@@ -1,0 +1,17 @@
+[package]
+name = "sutra-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "Masking, Drain, formats, cleaning and anomaly detection."
+
+[dependencies]
+sutra-types.workspace = true
+ahash.workspace = true
+chrono.workspace = true
+hmac.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true

@@ -1,0 +1,27 @@
+{
+  "uid": "ingest",
+  "title": "Ingest overview",
+  "schemaVersion": 41,
+  "refresh": "5s",
+  "time": { "from": "now-15m", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Lines per second by service",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 8 },
+      "targets": [
+        { "refId": "A", "expr": "sum by (service) (rate({service=~\".+\"}[1m]))", "legendFormat": "{{service}}" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "logs",
+      "title": "Raw lines",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "gridPos": { "x": 0, "y": 8, "w": 24, "h": 14 },
+      "targets": [{ "refId": "A", "expr": "{service=~\".+\"}" }]
+    }
+  ]
+}

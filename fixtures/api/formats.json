@@ -1,0 +1,158 @@
+[
+  {
+    "id": "openssh",
+    "name": "OpenSSH (syslog)",
+    "origin": "builtin",
+    "line_regex": "^(?P<ts>\\w{3}\\s+\\d+ \\d{2}:\\d{2}:\\d{2}) (?P<host>\\S+) sshd\\[(?P<pid>\\d+)\\]: (?P<content>.*)$",
+    "ts_format": "%b %e %H:%M:%S",
+    "ts_field": "ts",
+    "severity_field": null,
+    "content_field": "content",
+    "fields": [
+      {
+        "name": "host",
+        "description": "hostname",
+        "sensitive": false
+      },
+      {
+        "name": "pid",
+        "description": "process id",
+        "sensitive": false
+      }
+    ],
+    "sensitive_params": [
+      "user",
+      "src_ip"
+    ],
+    "samples": [
+      "Dec  5 10:15:02 ssh-01 sshd[2211]: Failed password for root from 203.0.113.9 port 52144 ssh2"
+    ],
+    "learned_at": null,
+    "llm_model": null,
+    "learn_ms": null
+  },
+  {
+    "id": "apache_error",
+    "name": "Apache error log",
+    "origin": "builtin",
+    "line_regex": "^\\[(?P<ts>\\w{3} \\w{3} \\d{2} \\d{2}:\\d{2}:\\d{2} \\d{4})\\] \\[(?P<level>\\w+)\\] (?P<content>.*)$",
+    "ts_format": "%a %b %d %H:%M:%S %Y",
+    "ts_field": "ts",
+    "severity_field": "level",
+    "content_field": "content",
+    "fields": [
+      {
+        "name": "level",
+        "description": "log level",
+        "sensitive": false
+      }
+    ],
+    "sensitive_params": [
+      "client"
+    ],
+    "samples": [
+      "[Sat Dec 05 10:15:04 2026] [error] [client 198.51.100.23] File does not exist: /usr/local/apache2/htdocs/wp-admin"
+    ],
+    "learned_at": null,
+    "llm_model": null,
+    "learn_ms": null
+  },
+  {
+    "id": "apache_access",
+    "name": "Apache access log (combined)",
+    "origin": "builtin",
+    "line_regex": "^(?P<client>\\S+) \\S+ (?P<user>\\S+) \\[(?P<ts>[^\\]]+)\\] (?P<content>\"[^\"]*\" \\d{3} \\S+ \"[^\"]*\" \"[^\"]*\")$",
+    "ts_format": "%d/%b/%Y:%H:%M:%S %z",
+    "ts_field": "ts",
+    "severity_field": null,
+    "content_field": "content",
+    "fields": [
+      {
+        "name": "client",
+        "description": "client address",
+        "sensitive": true
+      },
+      {
+        "name": "user",
+        "description": "authenticated user",
+        "sensitive": true
+      }
+    ],
+    "sensitive_params": [
+      "client",
+      "user"
+    ],
+    "samples": [
+      "198.51.100.23 - - [05/Dec/2026:10:15:04 +0000] \"GET /.env HTTP/1.1\" 404 196 \"-\" \"curl/8.5.0\""
+    ],
+    "learned_at": null,
+    "llm_model": null,
+    "learn_ms": null
+  },
+  {
+    "id": "hadoop",
+    "name": "Hadoop (log4j)",
+    "origin": "builtin",
+    "line_regex": "^(?P<ts>\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2},\\d{3}) (?P<level>\\w+) \\[(?P<thread>[^\\]]+)\\] (?P<component>\\S+): (?P<content>.*)$",
+    "ts_format": "%Y-%m-%d %H:%M:%S,%3f",
+    "ts_field": "ts",
+    "severity_field": "level",
+    "content_field": "content",
+    "fields": [
+      {
+        "name": "level",
+        "description": "log level",
+        "sensitive": false
+      },
+      {
+        "name": "thread",
+        "description": "thread name",
+        "sensitive": false
+      },
+      {
+        "name": "component",
+        "description": "logger class",
+        "sensitive": false
+      }
+    ],
+    "sensitive_params": [],
+    "samples": [
+      "2026-12-05 10:15:05,978 INFO [main] org.apache.hadoop.mapreduce.v2.app.MRAppMaster: Executing with tokens:"
+    ],
+    "learned_at": null,
+    "llm_model": null,
+    "learn_ms": null
+  },
+  {
+    "id": "groundstation",
+    "name": "Ground-station telemetry",
+    "origin": "learned",
+    "line_regex": "^(?P<station>GS-\\d{2})\\|(?P<ts>\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{3})\\|(?P<content>SAT=\\S+\\|AZ=[\\d.]+\\|EL=[\\d.]+\\|SNR=[\\d.]+dB\\|EVT=\\w+\\|OP=\\w+)$",
+    "ts_format": "%Y-%m-%d %H:%M:%S%.3f",
+    "ts_field": "ts",
+    "severity_field": null,
+    "content_field": "content",
+    "fields": [
+      {
+        "name": "station",
+        "description": "ground station id",
+        "sensitive": false
+      },
+      {
+        "name": "operator",
+        "description": "operator on shift (OP=)",
+        "sensitive": true
+      }
+    ],
+    "sensitive_params": [
+      "operator"
+    ],
+    "samples": [
+      "GS-07|2026-12-05 10:15:02.123|SAT=CARTO-3|AZ=123.4|EL=45.1|SNR=12.3dB|EVT=LOCK_ACQUIRED|OP=op_3fa91c",
+      "GS-02|2026-12-05 10:15:03.410|SAT=RISAT-2B|AZ=201.7|EL=18.6|SNR=9.8dB|EVT=LOCK_LOST|OP=op_8c20d4"
+    ],
+    "learned_at": "2026-12-05T10:14:21Z",
+    "llm_model": "mock",
+    "learn_ms": 2140
+  }
+]

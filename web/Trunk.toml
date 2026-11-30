@@ -1,0 +1,17 @@
+[build]
+target = "index.html"
+dist = "dist"
+
+[tools]
+wasm_bindgen = "0.2.130"
+tailwindcss = "4.3.5"
+
+[serve]
+port = 3001
+
+[[proxy]]
+backend = "http://localhost:18081/api"
+
+[[proxy]]
+backend = "ws://localhost:18081/api/live"
+ws = true

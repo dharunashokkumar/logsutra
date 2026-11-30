@@ -1,0 +1,30 @@
+[package]
+name = "sutra-gateway"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "Ingest, pipeline, Loki forwarding, Postgres, REST and WebSocket."
+
+[dependencies]
+sutra-types.workspace = true
+sutra-ai.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+csv.workspace = true
+chrono.workspace = true
+prost.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+snap.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[build-dependencies]
+prost-build.workspace = true
+protox.workspace = true

@@ -1,0 +1,6 @@
+.git
+target
+web/dist
+web/target
+.env
+.env.*

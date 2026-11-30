@@ -1,0 +1,89 @@
+//! REST and WebSocket routes (issue #1, section 9). Phase 0 serves `fixtures/api/*.json`; D6
+//! replaces the handlers one file at a time.
+
+pub mod ai;
+pub mod ask;
+pub mod export;
+pub mod formats;
+pub mod incidents;
+pub mod live;
+pub mod logs;
+pub mod sources;
+pub mod stats;
+pub mod templates;
+
+use axum::{
+    Json, Router,
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use serde::de::DeserializeOwned;
+use sutra_types::ApiError;
+
+use crate::state::App;
+
+pub fn api() -> Router<App> {
+    Router::new()
+        .route("/health", get(stats::health))
+        .route("/stats/overview", get(stats::overview))
+        .route("/sources", get(sources::list))
+        .route("/formats", get(formats::list))
+        .route("/formats/{id}", get(formats::one))
+        .route("/templates", get(templates::list))
+        .route("/templates/{id}", get(templates::one))
+        .route("/logs", get(logs::list))
+        .route("/export", get(export::export))
+        .route("/incidents", get(incidents::list))
+        .route("/incidents/{id}", get(incidents::one))
+        .route("/ask", post(ask::ask))
+        .route("/ai/usage", get(ai::usage))
+        .route("/bench", get(stats::bench))
+        .route("/live", get(live::live))
+        .fallback(async || Error::not_found("no such route"))
+}
+
+#[derive(Debug)]
+pub struct Error(StatusCode, String);
+
+impl Error {
+    pub fn new(status: StatusCode, msg: impl Into<String>) -> Self {
+        Self(status, msg.into())
+    }
+
+    pub fn not_found(what: impl Into<String>) -> Self {
+        Self(StatusCode::NOT_FOUND, what.into())
+    }
+}
+
+impl IntoResponse for Error {
+    fn into_response(self) -> Response {
+        (self.0, Json(ApiError { error: self.1 })).into_response()
+    }
+}
+
+/// Reads a fixture, or answers 501 when fixture routes are off. Read per request, so fixtures can
+/// be edited without a restart.
+pub async fn fixture<T: DeserializeOwned>(app: &App, name: &str) -> Result<T, Error> {
+    if !app.config.fixture_routes {
+        return Err(Error::new(
+            StatusCode::NOT_IMPLEMENTED,
+            format!("{name} is not implemented yet"),
+        ));
+    }
+    let path = app
+        .config
+        .fixtures_dir
+        .join("api")
+        .join(format!("{name}.json"));
+    let fail = |e: String| {
+        Error::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("fixture {name}: {e}"),
+        )
+    };
+    let text = tokio::fs::read_to_string(&path)
+        .await
+        .map_err(|e| fail(e.to_string()))?;
+    serde_json::from_str(&text).map_err(|e| fail(e.to_string()))
+}

@@ -1,0 +1,42 @@
+// Collects only containers labelled logsutra.collect=true and pushes to the gateway.
+logging {
+  level = "warn"
+}
+
+discovery.docker "demo" {
+  host = "unix:///var/run/docker.sock"
+
+  filter {
+    name   = "label"
+    values = ["logsutra.collect=true"]
+  }
+  refresh_interval = "5s"
+}
+
+discovery.relabel "demo" {
+  targets = discovery.docker.demo.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+  rule {
+    // Docker discovery does not expose the hostname, so compose sets it as a label too.
+    source_labels = ["__meta_docker_container_label_logsutra_host"]
+    target_label  = "host"
+  }
+}
+
+loki.source.docker "demo" {
+  host             = "unix:///var/run/docker.sock"
+  targets          = discovery.relabel.demo.output
+  forward_to       = [loki.write.gateway.receiver]
+  refresh_interval = "5s"
+}
+
+loki.write "gateway" {
+  endpoint {
+    url        = "http://gateway:8081/loki/api/v1/push"
+    batch_wait = "500ms"
+  }
+}

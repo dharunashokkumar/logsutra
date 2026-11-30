@@ -1,0 +1,15 @@
+[package]
+name = "sutra-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "Parse files to JSON/CSV, score against LogHub, benchmark."
+
+[dependencies]
+sutra-core.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+clap.workspace = true
+csv.workspace = true
+serde_json.workspace = true

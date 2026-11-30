@@ -1,0 +1,12 @@
+{
+  "title": "SSH password spray against demo-ssh",
+  "severity": "ERROR",
+  "what_happened": "Failed password attempts on demo-ssh rose from about 20 to over 1,000 per minute. Most came from a single source, ip_7f3a9c, trying several account names.",
+  "likely_cause": "Automated password spraying from one host.",
+  "affected": "demo-ssh (ssh-01); accounts root, admin, test, oracle",
+  "recommended_actions": [
+    "Block ip_7f3a9c at the firewall",
+    "Check for accepted logins from ip_7f3a9c",
+    "Disable password authentication and root login over SSH"
+  ]
+}

@@ -1,0 +1,51 @@
+[workspace]
+resolver = "3"
+# default-members keeps plain `cargo build` off wasm code.
+members = ["crates/*", "web"]
+default-members = [
+  "crates/sutra-types",
+  "crates/sutra-core",
+  "crates/sutra-ai",
+  "crates/sutra-gateway",
+  "crates/sutra-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+repository = "https://github.com/dharunashokkumar/logsutra"
+
+[workspace.dependencies]
+sutra-types = { path = "crates/sutra-types" }
+sutra-core = { path = "crates/sutra-core" }
+sutra-ai = { path = "crates/sutra-ai" }
+
+ahash = "0.8"
+anyhow = "1"
+async-trait = "0.1"
+axum = { version = "0.8", features = ["ws"] }
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive"] }
+csv = "1"
+futures = "0.3"
+hmac = "0.13"
+prost = "0.14"
+prost-build = "0.14"
+protox = "0.10"
+regex = "1"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "query"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+snap = "1"
+sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls", "macros", "migrate", "chrono", "uuid", "json"] }
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tower-http = { version = "0.7", features = ["fs", "cors", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+lto = "thin"
+strip = true

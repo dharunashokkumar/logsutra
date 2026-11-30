@@ -1,0 +1,12 @@
+[package]
+name = "sutra-types"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "DTOs shared by gateway, ai, cli and web. Serde only, wasm-safe."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["serde", "std"] }

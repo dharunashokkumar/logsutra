@@ -1,0 +1,331 @@
+[
+  {
+    "type": "record",
+    "data": {
+      "ts": "2026-12-05T10:15:01.123Z",
+      "ts_raw": "Dec  5 10:15:01",
+      "source": {
+        "service": "demo-ssh",
+        "host": "ssh-01",
+        "format": "openssh",
+        "format_origin": "builtin"
+      },
+      "severity": "WARN",
+      "template_id": "openssh:T0007",
+      "template": "Failed password for <user> from <src_ip> port <port> ssh2",
+      "params": {
+        "user": "root",
+        "src_ip": "ip_7f3a9c",
+        "port": "52144"
+      },
+      "fields": {
+        "host": "ssh-01",
+        "pid": "2211"
+      },
+      "message": "Failed password for root from ip_7f3a9c port 52144 ssh2",
+      "raw": "Dec  5 10:15:01 ssh-01 sshd[2211]: Failed password for root from ip_7f3a9c port 52144 ssh2",
+      "clean": {
+        "redactions": 1,
+        "pseudonymized": [
+          "src_ip"
+        ],
+        "dedup_count": 1
+      },
+      "anomaly": {
+        "kind": "spike",
+        "score": 9.4,
+        "incident_id": "inc-0001"
+      }
+    }
+  },
+  {
+    "type": "record",
+    "data": {
+      "ts": "2026-12-05T10:15:02.123Z",
+      "ts_raw": "Dec  5 10:15:02",
+      "source": {
+        "service": "demo-ssh",
+        "host": "ssh-01",
+        "format": "openssh",
+        "format_origin": "builtin"
+      },
+      "severity": "WARN",
+      "template_id": "openssh:T0007",
+      "template": "Failed password for <user> from <src_ip> port <port> ssh2",
+      "params": {
+        "user": "admin",
+        "src_ip": "ip_7f3a9c",
+        "port": "52150"
+      },
+      "fields": {
+        "host": "ssh-01",
+        "pid": "2212"
+      },
+      "message": "Failed password for admin from ip_7f3a9c port 52150 ssh2",
+      "raw": "Dec  5 10:15:02 ssh-01 sshd[2212]: Failed password for admin from ip_7f3a9c port 52150 ssh2",
+      "clean": {
+        "redactions": 1,
+        "pseudonymized": [
+          "src_ip"
+        ],
+        "dedup_count": 1
+      },
+      "anomaly": {
+        "kind": "spike",
+        "score": 9.4,
+        "incident_id": "inc-0001"
+      }
+    }
+  },
+  {
+    "type": "record",
+    "data": {
+      "ts": "2026-12-05T10:15:03.123Z",
+      "ts_raw": "Dec  5 10:15:03",
+      "source": {
+        "service": "demo-ssh",
+        "host": "ssh-01",
+        "format": "openssh",
+        "format_origin": "builtin"
+      },
+      "severity": "WARN",
+      "template_id": "openssh:T0007",
+      "template": "Failed password for <user> from <src_ip> port <port> ssh2",
+      "params": {
+        "user": "root",
+        "src_ip": "ip_7f3a9c",
+        "port": "52161"
+      },
+      "fields": {
+        "host": "ssh-01",
+        "pid": "2213"
+      },
+      "message": "Failed password for root from ip_7f3a9c port 52161 ssh2",
+      "raw": "Dec  5 10:15:03 ssh-01 sshd[2213]: Failed password for root from ip_7f3a9c port 52161 ssh2",
+      "clean": {
+        "redactions": 1,
+        "pseudonymized": [
+          "src_ip"
+        ],
+        "dedup_count": 1
+      },
+      "anomaly": {
+        "kind": "spike",
+        "score": 9.4,
+        "incident_id": "inc-0001"
+      }
+    }
+  },
+  {
+    "type": "record",
+    "data": {
+      "ts": "2026-12-05T10:15:04.123Z",
+      "ts_raw": "Dec  5 10:15:04",
+      "source": {
+        "service": "demo-ssh",
+        "host": "ssh-01",
+        "format": "openssh",
+        "format_origin": "builtin"
+      },
+      "severity": "WARN",
+      "template_id": "openssh:T0007",
+      "template": "Failed password for <user> from <src_ip> port <port> ssh2",
+      "params": {
+        "user": "test",
+        "src_ip": "ip_7f3a9c",
+        "port": "52177"
+      },
+      "fields": {
+        "host": "ssh-01",
+        "pid": "2214"
+      },
+      "message": "Failed password for test from ip_7f3a9c port 52177 ssh2",
+      "raw": "Dec  5 10:15:04 ssh-01 sshd[2214]: Failed password for test from ip_7f3a9c port 52177 ssh2",
+      "clean": {
+        "redactions": 1,
+        "pseudonymized": [
+          "src_ip"
+        ],
+        "dedup_count": 1
+      },
+      "anomaly": {
+        "kind": "spike",
+        "score": 9.4,
+        "incident_id": "inc-0001"
+      }
+    }
+  },
+  {
+    "type": "record",
+    "data": {
+      "ts": "2026-12-05T10:15:04.000Z",
+      "ts_raw": "05/Dec/2026:10:15:04 +0000",
+      "source": {
+        "service": "demo-apache",
+        "host": "apache-01",
+        "format": "apache_access",
+        "format_origin": "builtin"
+      },
+      "severity": "WARN",
+      "template_id": "apache_access:T0001",
+      "template": "\"GET <path> HTTP/1.1\" <status> <bytes> <referer> <agent>",
+      "params": {
+        "path": "/.env",
+        "status": "404",
+        "bytes": "196",
+        "referer": "-",
+        "agent": "curl/8.5.0"
+      },
+      "fields": {
+        "client": "ip_c04d51",
+        "user": "-"
+      },
+      "message": "\"GET /.env HTTP/1.1\" 404 196 \"-\" \"curl/8.5.0\"",
+      "raw": "ip_c04d51 - - [05/Dec/2026:10:15:04 +0000] \"GET /.env HTTP/1.1\" 404 196 \"-\" \"curl/8.5.0\"",
+      "clean": {
+        "redactions": 1,
+        "pseudonymized": [
+          "client"
+        ],
+        "dedup_count": 1
+      },
+      "anomaly": null
+    }
+  },
+  {
+    "type": "record",
+    "data": {
+      "ts": "2026-12-05T10:15:05.978Z",
+      "ts_raw": "2026-12-05 10:15:05,978",
+      "source": {
+        "service": "demo-hadoop",
+        "host": "hadoop-01",
+        "format": "hadoop",
+        "format_origin": "builtin"
+      },
+      "severity": "INFO",
+      "template_id": "hadoop:T0015",
+      "template": "Progress of TaskAttempt <attempt_id> is : <progress>",
+      "params": {
+        "attempt_id": "attempt_1445144423722_0020_m_000001_0",
+        "progress": "0.19"
+      },
+      "fields": {
+        "level": "INFO",
+        "thread": "IPC Server handler 3 on 62270",
+        "component": "org.apache.hadoop.mapred.TaskAttemptListenerImpl"
+      },
+      "message": "Progress of TaskAttempt attempt_1445144423722_0020_m_000001_0 is : 0.19",
+      "raw": "2026-12-05 10:15:05,978 INFO [IPC Server handler 3 on 62270] org.apache.hadoop.mapred.TaskAttemptListenerImpl: Progress of TaskAttempt attempt_1445144423722_0020_m_000001_0 is : 0.19",
+      "clean": {
+        "redactions": 0,
+        "pseudonymized": [],
+        "dedup_count": 3
+      },
+      "anomaly": null
+    }
+  },
+  {
+    "type": "record",
+    "data": {
+      "ts": "2026-12-05T10:15:02.123Z",
+      "ts_raw": "2026-12-05 10:15:02.123",
+      "source": {
+        "service": "demo-groundstation",
+        "host": "gs-07",
+        "format": "groundstation",
+        "format_origin": "learned"
+      },
+      "severity": "INFO",
+      "template_id": "groundstation:T0001",
+      "template": "SAT=<satellite>|AZ=<azimuth>|EL=<elevation>|SNR=<snr_db>dB|EVT=<event>|OP=<operator>",
+      "params": {
+        "satellite": "CARTO-3",
+        "azimuth": "123.4",
+        "elevation": "45.1",
+        "snr_db": "12.3",
+        "event": "LOCK_ACQUIRED",
+        "operator": "op_3fa91c"
+      },
+      "fields": {
+        "station": "GS-07"
+      },
+      "message": "SAT=CARTO-3|AZ=123.4|EL=45.1|SNR=12.3dB|EVT=LOCK_ACQUIRED|OP=op_3fa91c",
+      "raw": "GS-07|2026-12-05 10:15:02.123|SAT=CARTO-3|AZ=123.4|EL=45.1|SNR=12.3dB|EVT=LOCK_ACQUIRED|OP=op_3fa91c",
+      "clean": {
+        "redactions": 1,
+        "pseudonymized": [
+          "operator"
+        ],
+        "dedup_count": 1
+      },
+      "anomaly": null
+    }
+  },
+  {
+    "type": "source_status",
+    "data": {
+      "service": "demo-zookeeper",
+      "host": "zk-01",
+      "format": null,
+      "status": "learning",
+      "lines": 20,
+      "last_seen": "2026-12-05T10:15:05Z",
+      "match_rate": 0.0
+    }
+  },
+  {
+    "type": "incident",
+    "data": {
+      "id": "inc-0001",
+      "source": "demo-ssh",
+      "started": "2026-12-05T10:14:30Z",
+      "ended": null,
+      "status": "open",
+      "facts": [
+        {
+          "kind": "spike",
+          "at": "2026-12-05T10:14:30Z",
+          "template_id": "openssh:T0007",
+          "template": "Failed password for <user> from <src_ip> port <port> ssh2",
+          "count": 1070,
+          "baseline": 20.3,
+          "score": 9.4,
+          "top_params": {
+            "src_ip": [
+              {
+                "value": "ip_7f3a9c",
+                "count": 1012
+              },
+              {
+                "value": "ip_19be02",
+                "count": 58
+              }
+            ],
+            "user": [
+              {
+                "value": "root",
+                "count": 702
+              },
+              {
+                "value": "admin",
+                "count": 201
+              }
+            ]
+          }
+        },
+        {
+          "kind": "error_burst",
+          "at": "2026-12-05T10:14:40Z",
+          "template_id": null,
+          "template": null,
+          "count": 640,
+          "baseline": 12.0,
+          "score": 53.3,
+          "top_params": {}
+        }
+      ],
+      "summary": null
+    }
+  }
+]
