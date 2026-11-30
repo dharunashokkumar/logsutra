@@ -1,4 +1,18 @@
 {
+  "Accepted password for <*> from <*> port <*> ssh2": [
+    {
+      "name": "user",
+      "sensitive": true
+    },
+    {
+      "name": "src_ip",
+      "sensitive": true
+    },
+    {
+      "name": "port",
+      "sensitive": false
+    }
+  ],
   "Failed password for <*> from <*> port <*> ssh2": [
     {
       "name": "user",
@@ -13,10 +27,48 @@
       "sensitive": false
     }
   ],
+  "GET <*> HTTP/1.1 <*> <*>": [
+    {
+      "name": "path",
+      "sensitive": false
+    },
+    {
+      "name": "status",
+      "sensitive": false
+    },
+    {
+      "name": "bytes",
+      "sensitive": false
+    }
+  ],
   "Invalid user <*> from <*>": [
     {
       "name": "user",
       "sensitive": true
+    },
+    {
+      "name": "src_ip",
+      "sensitive": true
+    }
+  ],
+  "PacketResponder <*> for block <*> terminating": [
+    {
+      "name": "responder_id",
+      "sensitive": false
+    },
+    {
+      "name": "block_id",
+      "sensitive": false
+    }
+  ],
+  "Received block <*> of size <*> from <*>": [
+    {
+      "name": "block_id",
+      "sensitive": false
+    },
+    {
+      "name": "size_bytes",
+      "sensitive": false
     },
     {
       "name": "src_ip",
