@@ -29,7 +29,10 @@ pub fn generic_record(
         severity: Severity::Info,
         template_id: m.template_id,
         template: m.template,
-        params: BTreeMap::new(),
+        params: (1..)
+            .zip(m.params)
+            .map(|(n, value)| (format!("param_{n}"), value))
+            .collect(),
         fields: BTreeMap::new(),
         message: line.to_owned(),
         raw: line.to_owned(),
