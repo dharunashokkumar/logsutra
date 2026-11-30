@@ -71,7 +71,13 @@ pub fn Layout(children: Children) -> impl IntoView {
 
 fn ingest_rate(state: Option<Result<StatsOverview, String>>) -> AnyView {
     match state {
-        None => view! { <Skeleton class="h-4 w-28" /> }.into_any(),
+        None => view! {
+            <span role="status">
+                <span class="sr-only">"Loading ingest rate"</span>
+                <Skeleton class="h-4 w-28" />
+            </span>
+        }
+        .into_any(),
         Some(Ok(s)) => {
             view! {
                 <span class="flex items-center gap-2 text-xs text-zinc-300" title="Lines ingested per second">
@@ -95,7 +101,13 @@ fn ingest_rate(state: Option<Result<StatsOverview, String>>) -> AnyView {
 
 fn ai_pill(state: Option<Result<AiUsage, String>>) -> AnyView {
     match state {
-        None => view! { <Skeleton class="h-5 w-24 rounded-full" /> }.into_any(),
+        None => view! {
+            <span role="status">
+                <span class="sr-only">"Loading AI usage"</span>
+                <Skeleton class="h-5 w-24 rounded-full" />
+            </span>
+        }
+        .into_any(),
         Some(Ok(u)) => {
             let (tone, text) = pill_text(&u);
             let models = if u.models.is_empty() {
@@ -129,7 +141,8 @@ fn pill_text(u: &AiUsage) -> (Tone, String) {
         LlmMode::Mock => "mock",
     };
     let (used, limit) = (u64::from(u.calls_today), u64::from(u.daily_limit));
-    if limit > 0 && used >= limit {
+    // A limit of 0 means no call is allowed (the AI client rejects every call), so it is reached.
+    if used >= limit {
         (Tone::Bad, "AI quota reached".to_owned())
     } else if used * 5 >= limit * 4 {
         (Tone::Warn, format!("AI {mode} {used}/{limit}"))
@@ -159,6 +172,10 @@ mod tests {
             (Tone::Accent, "AI mock 0/50".into())
         );
         assert_eq!(pill_text(&usage(40, 50)).0, Tone::Warn);
+        assert_eq!(
+            pill_text(&usage(0, 0)),
+            (Tone::Bad, "AI quota reached".into())
+        );
         assert_eq!(
             pill_text(&usage(50, 50)),
             (Tone::Bad, "AI quota reached".into())

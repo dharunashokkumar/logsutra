@@ -9,7 +9,8 @@ pub fn sparkline_points(values: &[f64], width: f64, height: f64) -> String {
     let finite = values.iter().copied().filter(|v| v.is_finite());
     let min = finite.clone().fold(f64::INFINITY, f64::min);
     let max = finite.fold(f64::NEG_INFINITY, f64::max);
-    let (min, range) = if min.is_finite() && max > min {
+    // `max - min` can overflow to infinity for extreme values; treat that like a flat line.
+    let (min, range) = if min.is_finite() && max > min && (max - min).is_finite() {
         (min, max - min)
     } else {
         (0.0, 0.0)
@@ -87,6 +88,14 @@ mod tests {
         );
         assert_eq!(sparkline_points(&[3.0], 10.0, 10.0), "");
         assert_eq!(sparkline_points(&[], 10.0, 10.0), "");
+    }
+
+    #[test]
+    fn extreme_range_does_not_produce_nan() {
+        assert_eq!(
+            sparkline_points(&[-f64::MAX, f64::MAX], 2.0, 12.0),
+            "0.0,6.0 2.0,6.0"
+        );
     }
 
     #[test]
