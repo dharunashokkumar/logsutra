@@ -25,7 +25,7 @@ pub fn Table(head: Vec<&'static str>, rows: Vec<Vec<String>>) -> impl IntoView {
                         .collect_view()}
                 </tbody>
             </table>
-            <Show when=move || empty><p class="text-sm text-zinc-500">"Nothing here yet."</p></Show>
+            <Show when=move || empty><p class="text-sm text-zinc-400">"Nothing here yet."</p></Show>
         </Card>
     }
 }

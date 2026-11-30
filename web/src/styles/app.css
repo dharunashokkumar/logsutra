@@ -1,1 +1,13 @@
 @import "tailwindcss" source("../");
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+
+  /* Keyboard focus is always visible (#26). */
+  :focus-visible {
+    outline: 2px solid var(--color-cyan-400);
+    outline-offset: 2px;
+  }
+}
