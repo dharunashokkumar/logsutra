@@ -7,12 +7,20 @@ use sutra_types::Incident;
 use super::{Error, fixture};
 use crate::state::App;
 
+/// Real ones arrive with D10.
+async fn all(app: &App) -> Result<Vec<Incident>, Error> {
+    if app.config.fixture_routes {
+        return fixture(app, "incidents").await;
+    }
+    Ok(Vec::new())
+}
+
 pub async fn list(State(app): State<App>) -> Result<Json<Vec<Incident>>, Error> {
-    fixture(&app, "incidents").await.map(Json)
+    all(&app).await.map(Json)
 }
 
 pub async fn one(State(app): State<App>, Path(id): Path<String>) -> Result<Json<Incident>, Error> {
-    let all: Vec<Incident> = fixture(&app, "incidents").await?;
+    let all = all(&app).await?;
     all.into_iter()
         .find(|i| i.id == id)
         .map(Json)
