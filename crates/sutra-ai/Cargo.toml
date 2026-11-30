@@ -19,4 +19,5 @@ tokio.workspace = true
 
 [dev-dependencies]
 axum.workspace = true
+sutra-core.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
