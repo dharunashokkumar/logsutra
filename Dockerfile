@@ -38,6 +38,8 @@ RUN --mount=type=cache,id=logsutra-registry,target=/usr/local/cargo/registry \
 FROM debian:bookworm-slim
 RUN useradd --system --uid 10001 sutra
 WORKDIR /app
+# The slim image ships no CA certificates, and the HTTP client refuses to start without them.
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /usr/local/bin/sutra-gateway /usr/local/bin/sutra-gateway
 COPY --from=build /out/web web
 COPY fixtures/api fixtures/api
