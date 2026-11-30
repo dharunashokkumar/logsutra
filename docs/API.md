@@ -1,6 +1,6 @@
 # REST API
 
-Mirrors `crates/sutra-types`, which is the source of truth. Base path `/api`, all JSON. Errors are `{"error": "..."}` with a non-2xx status. While `SUTRA_FIXTURE_ROUTES=1`, unimplemented routes answer from `fixtures/api/`; with `0` they answer 501.
+Mirrors `crates/sutra-types`, which is the source of truth. Base path `/api`, all JSON. Errors are `{"error": "..."}` with a non-2xx status. With `SUTRA_FIXTURE_ROUTES=1` every route answers from `fixtures/api/`; with `0` from the registry and Loki (incidents stay empty until D10).
 
 | Method and path | Type | Fixture |
 |---|---|---|
@@ -20,8 +20,18 @@ Mirrors `crates/sutra-types`, which is the source of truth. Base path `/api`, al
 | `GET /bench` | `BenchReport` | `bench.json` |
 | `WS /live?service=&sample=` | stream of `LiveEvent` | `live.json` |
 
-`LiveEvent` is tagged: `{"type": "record" | "source_status" | "incident", "data": {...}}`. `sample=n` sends one event out of every `n`.
+`LiveEvent` is tagged: `{"type": "record" | "source_status" | "incident", "data": {...}}`. `sample=n` sends one record out of every `n`; status and incident events are always sent. A browser must connect from the same origin.
 
 Ingest is outside `/api`: `POST /loki/api/v1/push` takes Loki's protobuf + snappy or JSON body. It answers 204, 400 for a malformed body, and 503 when the queue is full so the shipper retries. Caddy does not expose it publicly.
 
 `GET /bench` is an addition to the contract table in issue #1: the Benchmarks page needs a route for `bench.json`.
+
+## What is in Loki
+
+Labels: `service`, `host`, `format`, `severity`. Structured metadata: `template_id`, `template_version` and up to 8 params, each as `p_<name>`. So a query groups by `p_src_ip`, not `src_ip`:
+
+    topk(5, sum by (p_src_ip) (count_over_time({service="demo-ssh"} |= "Failed password" [10m])))
+
+The time of a line is the shipper's. Lines beyond 256 sources get `service="overflow"`, with `orig_service` and `orig_host` as metadata.
+
+`POST /ask` rows are `{"ts", "line", "labels"}` for log queries and `{"labels", "value"}` for metric queries.

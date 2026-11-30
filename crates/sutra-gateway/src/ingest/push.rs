@@ -11,7 +11,10 @@ use prost::Message;
 use serde::Deserialize;
 
 use super::{Line, proto};
-use crate::{pipeline, state::App};
+use crate::{
+    pipeline::{self, Reject},
+    state::App,
+};
 
 /// Upper bound for a decompressed body, so a tiny snappy bomb cannot exhaust memory.
 pub const MAX_BODY: usize = 16 * 1024 * 1024;
@@ -32,7 +35,16 @@ pub async fn push(
     }
     .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     // A full queue answers 503, so the shipper keeps the lines and retries: nothing is dropped.
-    pipeline::accept(&app, lines).map_err(|e| (StatusCode::SERVICE_UNAVAILABLE, e.to_owned()))?;
+    pipeline::accept(&app, lines).map_err(|e| match e {
+        Reject::Full => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "ingest queue full, retry".to_owned(),
+        ),
+        Reject::TooLarge => (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "push too large, send smaller batches".to_owned(),
+        ),
+    })?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -62,6 +74,7 @@ pub fn decode_proto(body: &[u8]) -> Result<Vec<Line>, String> {
                     .into_iter()
                     .map(|p| (p.name, p.value))
                     .collect(),
+                cost: 0,
             });
         }
     }
@@ -100,6 +113,7 @@ pub fn decode_json(body: &[u8]) -> Result<Vec<Line>, String> {
                 ts: ts.parse().map_err(|_| format!("bad timestamp {ts:?}"))?,
                 text,
                 metadata,
+                cost: 0,
             });
         }
     }

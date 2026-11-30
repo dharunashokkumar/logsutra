@@ -8,6 +8,9 @@ pub struct Config {
     pub fixture_routes: bool,
     pub fixtures_dir: PathBuf,
     pub web_dir: PathBuf,
+    /// Holds `builtin/` and `learned/`.
+    pub formats_dir: PathBuf,
+    pub pseudonym_secret: String,
 }
 
 impl Config {
@@ -27,6 +30,8 @@ impl Config {
             fixture_routes: var("SUTRA_FIXTURE_ROUTES", "1") == "1",
             fixtures_dir: var("SUTRA_FIXTURES_DIR", "fixtures").into(),
             web_dir: var("SUTRA_WEB_DIR", "web/dist").into(),
+            formats_dir: var("SUTRA_FORMATS_DIR", "formats").into(),
+            pseudonym_secret: var("SUTRA_PSEUDONYM_SECRET", "change-me"),
         }
     }
 }
