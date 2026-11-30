@@ -199,6 +199,11 @@ impl Registry {
         t.dirty = true;
         *t.minutes.entry(minute).or_default() += 1;
         *t.unsaved.entry(minute).or_default() += 1;
+        // Without Postgres nobody empties it. The oldest count moves into the next minute.
+        while t.unsaved.len() > MINUTES as usize {
+            let (_, n) = t.unsaved.pop_first().expect("not empty");
+            *t.unsaved.first_entry().expect("not empty").get_mut() += n;
+        }
         t.minutes = t.minutes.split_off(&(minute - MINUTES + 1));
         t.samples.truncate(SAMPLES - 1);
         t.samples.push_front(record.raw.clone());
@@ -355,6 +360,19 @@ impl Registry {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn unsaved_is_bounded_without_postgres_and_keeps_every_count() {
+        let r = Registry::default();
+        for minute in 0..200 {
+            let at = DateTime::from_timestamp(minute * 60, 0).unwrap();
+            observe(&r, "port 1 open", at);
+        }
+        let unsaved = r.template("unknown:T0001").unwrap().unsaved;
+        assert!(unsaved.len() <= MINUTES as usize, "{}", unsaved.len());
+        assert_eq!(unsaved.values().sum::<u64>(), 200);
+        assert_eq!(unsaved.keys().next_back(), Some(&199));
+    }
+
     use super::*;
     use sutra_core::{generic_record, mask::mask};
 

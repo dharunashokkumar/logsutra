@@ -213,10 +213,10 @@ static SECRET_KEY: LazyLock<Regex> = LazyLock::new(|| {
     )
 });
 
-/// A key whose value names a person. An empty `key=` must not swallow the next word.
+/// A key whose value names a person, or numbers one. An empty `key=` must not swallow the next word.
 static USER_KEY: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
-        r#"(?i)(?:\w*user|\w*user_?name|\w*user_?id|usr|\w*login|account|acct|\w*operator|owner|logname|rhost|e?mail|pass|(?:\b|_)op)["']?(?:=|\s*:\s*|\s+=\s+)"#,
+        r#"(?i)(?:\w*user|\w*user_?name|\w*user_?id|usr|\w*login|account|acct|\w*operator|owner|logname|rhost|e?mail|pass|(?-u:\b|_)op|(?-u:\b|[_.-])name|(?:first|last|middle|full|given|family|sur|nick|display|real)name|(?:customer|client|member|employee|patient|student|person|staff)[_.-]?id)["']?(?:=|\s*:\s*|\s+=\s+)"#,
     )
 });
 
@@ -326,19 +326,32 @@ fn find_values(line: &str, spans: &mut Spans) {
         let (start, end) = value_at(line, m.end());
         spans.add(start, end, Kind::Text);
     }
+    // Even what looks like a time is a user value, except in `Last login: Sat Dec  5 10:15:02`.
+    let keys: Vec<_> = USER_KEY.find_iter(line).collect();
+    let user_values = |spans: &mut Spans, strict: bool| {
+        for m in &keys {
+            let last = line[..m.start()]
+                .trim_end()
+                .to_ascii_lowercase()
+                .ends_with("last");
+            let prose = last && m.as_str().to_ascii_lowercase().starts_with("login");
+            if strict != prose {
+                let (start, end) = value_at(line, m.end());
+                spans.add(start, end, Kind::Text);
+            }
+        }
+    };
+    user_values(spans, true);
+    groups(spans, &USER_TEXT, &|v| {
+        !NOT_NAMES.iter().any(|w| v.eq_ignore_ascii_case(w))
+    });
     for m in TIMESTAMPS.find_iter(line) {
         let digit_at = |i: usize| bytes.get(i).is_some_and(u8::is_ascii_digit);
         if !digit_at(m.end()) && !(m.start() > 0 && digit_at(m.start() - 1)) {
             spans.protect(m.start(), m.end());
         }
     }
-    for m in USER_KEY.find_iter(line) {
-        let (start, end) = value_at(line, m.end());
-        spans.add(start, end, Kind::Text);
-    }
-    groups(spans, &USER_TEXT, &|v| {
-        !NOT_NAMES.iter().any(|w| v.eq_ignore_ascii_case(w))
-    });
+    user_values(spans, false);
     groups(spans, &SHAPES, &|_| true);
     let [alnum, dashed, base64] = &*RUNS;
     for m in alnum.find_iter(line) {

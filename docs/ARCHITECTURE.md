@@ -11,7 +11,7 @@ Crates: `sutra-types` (shared DTOs), `sutra-core` (mask, Drain, formats, cleanin
 
 ## How a line travels
 
-1. `ingest`: a push (protobuf + snappy or JSON) is queued whole or refused with 503, so a retrying shipper neither loses nor duplicates lines. A push too large for empty queues gets 413. Queues are bounded by lines and by bytes.
+1. `ingest`: a push (protobuf + snappy or JSON) is queued whole or refused with 503, so a retrying shipper neither loses nor duplicates lines. Queues are bounded by lines and by bytes; a push with more lines than a queue holds is taken once that queue is empty, and only one too large for the byte budget gets 413.
 2. `pipeline`: one task per source (`service` + `host`, at most 256; the rest share `overflow`). The first 20 lines, or 2 seconds, decide the format. A source may mix formats; each line gets its own `format` label.
 3. Header regex, then masking, then Drain (one tree per format). Masked parts become `<*>` slots inside their token (`uid=<*>`). A line that fits no format takes the generic path with `format="unknown"`; nothing is dropped because it did not parse.
 4. `registry`: templates, sources, formats and counters in memory. REST reads only this and Loki.
@@ -29,9 +29,6 @@ Bounds on hostile input: 10,000 templates per format (then the catch-all `T0000`
 
 ## Known limits
 
-- Params and lines reach Loki and the template samples uncleaned until D9.
-- A line over Loki's `max_line_size` (1 MB) is accepted and then given up.
-- Without Postgres, the per-minute counters waiting to be saved are not bounded.
-- The byte budget of the queues leaves out the labels of a push.
-- `mask_for_llm` does not know fields such as `first_name`, and keeps values shaped like a timestamp.
+- Params and lines reach Loki, `param_stats` and the live stream uncleaned until D9. Template samples are masked when read.
+- A line over 1,000,000 bytes is cut to that (Loki's `max_line_size` is 1 MB); `orig_bytes` in its metadata says how long it was.
 - With the mock AI, `/ask` returns canned rows when its query finds nothing.

@@ -44,7 +44,7 @@ const OVERFLOW: &str = "overflow";
 const MAX_LABEL: usize = 128;
 const MAX_PARSED_LINE: usize = 256 * 1024;
 const MAX_SAMPLE: usize = 8 * 1024;
-/// Counted per line on top of its text, for labels and bookkeeping.
+/// Counted per line on top of its text, labels and metadata.
 const LINE_OVERHEAD: usize = 512;
 const MAX_ACTIVE: usize = 4;
 const TASK_BATCH: usize = 256;
@@ -52,13 +52,17 @@ const STATUS_AGE: Duration = Duration::from_secs(1);
 /// Lines over which a learned format has to prove itself.
 const LEARNED_WINDOW: u32 = 200;
 
+/// Loki refuses longer lines (`max_line_size: 1MB`), so they are cut. `orig_bytes` says so.
+const MAX_LOKI_LINE: usize = 1_000_000;
+const ORIG_BYTES: &str = "orig_bytes";
+
 const MAX_PARAMS: usize = 8;
 const MAX_PARAM_VALUE: usize = 256;
 const MAX_KEY: usize = 64;
 /// Loki takes at most 64 KiB of metadata per line and refuses the line otherwise.
 const MAX_FOREIGN: usize = 32;
 const MAX_FOREIGN_VALUE: usize = 1024;
-const OUR_KEYS: [&str; 10] = [
+const OUR_KEYS: [&str; 11] = [
     "service",
     "host",
     "format",
@@ -69,6 +73,7 @@ const OUR_KEYS: [&str; 10] = [
     "anomaly",
     "orig_service",
     "orig_host",
+    ORIG_BYTES,
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -96,7 +101,7 @@ impl Default for Limits {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reject {
     Full,
-    /// It would not fit even into empty queues, so retrying cannot help.
+    /// Its bytes would not fit even into empty queues, so retrying cannot help.
     TooLarge,
 }
 
@@ -162,7 +167,8 @@ pub fn accept(app: &App, lines: Vec<Line>) -> Result<(), Reject> {
     let mut groups: BTreeMap<Key, Vec<Line>> = BTreeMap::new();
     for mut line in lines {
         let meta = line.metadata.iter().map(|(k, v)| k.len() + v.len());
-        line.cost = LINE_OVERHEAD + line.text.len() + meta.sum::<usize>();
+        let labels = line.labels.iter().map(|(k, v)| k.len() + v.len());
+        line.cost = LINE_OVERHEAD + line.text.len() + meta.sum::<usize>() + labels.sum::<usize>();
         bytes += line.cost;
         groups
             .entry(source_key(&line.labels))
@@ -192,20 +198,23 @@ pub fn accept(app: &App, lines: Vec<Line>) -> Result<(), Reject> {
         };
         routed.entry(key).or_default().extend(lines);
     }
-    if routed.values().any(|lines| lines.len() > limits.queue) {
-        return Err(Reject::TooLarge);
-    }
+    // A push larger than a queue gets in when that queue is empty: the byte budget bounds it.
+    let capacity = limits.queue.max(limits.bytes / LINE_OVERHEAD);
     let mut fresh = Vec::new();
     let (mut targets, mut loads) = (Vec::new(), Vec::new());
     for (key, lines) in routed {
         let sender = match queues.senders.get(&key) {
             Some(sender) => sender.clone(),
             None => {
-                let (tx, rx) = mpsc::channel(limits.queue);
+                let (tx, rx) = mpsc::channel(capacity);
                 fresh.push((key, tx.clone(), rx));
                 tx
             }
         };
+        let queued = capacity - sender.capacity();
+        if queued > 0 && queued + lines.len() > limits.queue {
+            return Err(Reject::Full);
+        }
         targets.push(sender);
         loads.push(lines);
     }
@@ -521,6 +530,11 @@ impl Source {
                 let _ = self.app.live.send(Arc::new(event));
             }
         }
+        let mut text = line.text;
+        if text.len() > MAX_LOKI_LINE {
+            metadata.insert(ORIG_BYTES.to_owned(), text.len().to_string());
+            text.truncate(cut(&text, MAX_LOKI_LINE).len());
+        }
         Line {
             labels: BTreeMap::from([
                 ("service".to_owned(), self.service.clone()),
@@ -528,6 +542,7 @@ impl Source {
                 ("format".to_owned(), format),
                 ("severity".to_owned(), severity.as_str().to_owned()),
             ]),
+            text,
             metadata,
             ..line
         }
@@ -875,9 +890,15 @@ mod tests {
         assert_eq!(accept(&b.app, three()), Err(Reject::Full));
         assert_eq!(b.take(1).await[0].text, "0");
         assert_eq!(b.push(three()).await.len(), 3);
-        // More lines than any queue can hold: waiting would not help.
-        let many = vec![line("a", "x"); 3];
-        assert_eq!(accept(&b.app, many), Err(Reject::TooLarge));
+        // More lines than a queue holds: taken whole once that queue is empty, because a shipper
+        // drops a push that is refused for good.
+        let many = || vec![line("a", "x"); 5];
+        accept(&b.app, many()).unwrap();
+        assert_eq!(accept(&b.app, vec![line("a", "y")]), Err(Reject::Full));
+        assert_eq!(b.take(5).await.len(), 5);
+        accept(&b.app, vec![line("a", "y")]).unwrap();
+        // Not into a queue that holds something.
+        assert_eq!(accept(&b.app, many()), Err(Reject::Full));
     }
 
     #[tokio::test]
@@ -896,6 +917,9 @@ mod tests {
         assert_eq!(accept(&b.app, big()), Ok(()));
         let huge = vec![line("a", &"x".repeat(3_000))];
         assert_eq!(accept(&b.app, huge), Err(Reject::TooLarge));
+        let mut labelled = line("a", "x");
+        labelled.labels.insert("pod".into(), "x".repeat(3_000));
+        assert_eq!(accept(&b.app, vec![labelled]), Err(Reject::TooLarge));
     }
 
     #[tokio::test]
@@ -982,6 +1006,24 @@ mod tests {
         assert_eq!(out.labels["format"], "unknown");
         assert!(out.metadata.is_empty());
         assert!(b.app.registry.templates().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_line_over_lokis_limit_is_cut_and_marked_instead_of_lost() {
+        let mut b = Bench::new(Limits::default());
+        let mut big = line(
+            "svc",
+            &format!("{}é{}", "x".repeat(999_999), "y".repeat(500_000)),
+        );
+        big.metadata.insert("orig_bytes".into(), "theirs".into());
+        let size = big.text.len();
+        let just_fits = line("svc", &"x".repeat(1_000_000));
+        let out = b.push(vec![big, just_fits]).await;
+        // `é` would straddle the limit.
+        assert_eq!(out[0].text, "x".repeat(999_999));
+        assert_eq!(out[0].metadata["orig_bytes"], size.to_string());
+        assert_eq!(out[1].text.len(), 1_000_000);
+        assert!(!out[1].metadata.contains_key("orig_bytes"));
     }
 
     #[test]
