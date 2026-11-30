@@ -69,7 +69,15 @@ impl Registry {
             if !dir.is_dir() {
                 continue;
             }
-            for format in format::load_dir(&dir)? {
+            let formats = match format::load_dir(&dir) {
+                Ok(formats) => formats,
+                Err(e) if sub == "learned" => {
+                    tracing::warn!("learned formats skipped: {e}");
+                    continue;
+                }
+                Err(e) => return Err(e.into()),
+            };
+            for format in formats {
                 registry.add_format(
                     FormatInfo {
                         spec: format.spec.clone(),
@@ -402,5 +410,21 @@ mod tests {
         assert_eq!(o.lps_series[59], 50.0);
         assert_eq!(o.lps_series[0], 0.0);
         assert_eq!(o.lines_total, 507);
+    }
+
+    // Learned files are written at run time; a torn one must not keep the gateway down.
+    #[test]
+    fn a_broken_learned_format_does_not_stop_the_start_but_a_broken_builtin_does() {
+        let dir = std::env::temp_dir().join(format!("sutra-registry-{}", std::process::id()));
+        for sub in ["builtin", "learned"] {
+            std::fs::create_dir_all(dir.join(sub)).unwrap();
+        }
+        std::fs::write(dir.join("learned/x.json"), "{").unwrap();
+        let learned = Registry::load(&dir).map(|r| r.formats().len());
+        std::fs::write(dir.join("builtin/x.json"), "{").unwrap();
+        let builtin = Registry::load(&dir).is_err();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(learned.unwrap(), 0);
+        assert!(builtin);
     }
 }
