@@ -133,7 +133,9 @@ fn many_spans_in_one_line_stay_cheap() {
         start.elapsed().as_secs_f64()
     };
     time(1_000);
-    let ratio = time(64_000) / time(8_000);
+    // The best of three: other processes only ever make a run slower.
+    let best = |n| (0..3).map(|_| time(n)).fold(f64::MAX, f64::min);
+    let ratio = best(64_000) / best(8_000);
     assert!(
         ratio < 24.0,
         "8 times the line took {ratio:.1} times as long"
