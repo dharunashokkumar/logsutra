@@ -7,9 +7,11 @@ repository.workspace = true
 description = "LLM client and the four AI features."
 
 [dependencies]
+sutra-core.workspace = true
 sutra-types.workspace = true
 async-trait.workspace = true
 chrono.workspace = true
+regex.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

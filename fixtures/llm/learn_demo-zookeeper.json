@@ -1,0 +1,37 @@
+{
+  "spec": {
+    "id": "zookeeper",
+    "name": "ZooKeeper (log4j)",
+    "origin": "learned",
+    "line_regex": "^(?P<ts>\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2},\\d{3}) - (?P<level>[A-Z]+)\\s+\\[(?P<thread>.+?)@(?P<src_line>\\d+)\\] - (?P<content>.*)$",
+    "ts_format": "%Y-%m-%d %H:%M:%S,%3f",
+    "ts_field": "ts",
+    "severity_field": "level",
+    "content_field": "content",
+    "fields": [
+      {
+        "name": "level",
+        "description": "log4j level",
+        "sensitive": false
+      },
+      {
+        "name": "thread",
+        "description": "thread and class that logged the event",
+        "sensitive": false
+      },
+      {
+        "name": "src_line",
+        "description": "source line in that class",
+        "sensitive": false
+      }
+    ],
+    "sensitive_params": [],
+    "samples": [
+      "2026-12-05 10:15:02,123 - INFO  [QuorumPeer[myid=1]/0:0:0:0:0:0:0:0:2181:FastLeaderElection@774] - Notification time out: 3200",
+      "2026-12-05 10:15:03,410 - WARN  [SendWorker:188978561024:QuorumCnxManager$SendWorker@688] - Send worker leaving thread"
+    ]
+  },
+  "match_rate": 1.0,
+  "model": "mock",
+  "learn_ms": 1870
+}

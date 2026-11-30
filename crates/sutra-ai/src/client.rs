@@ -94,6 +94,18 @@ impl LlmClient {
 
     /// One JSON object from the first model that gives a usable answer.
     pub async fn complete(&self, req: &ChatRequest) -> Result<LlmReply, AiError> {
+        self.complete_checked(req, |_| Ok(())).await
+    }
+
+    /// Like `complete`, but a reply is only cached and returned when `check` accepts it. A
+    /// rejected reply ends the call with `AiError::Validation` and no other model is tried:
+    /// the caller decides whether to ask again (with the error, so the prompt and the cache
+    /// key change). A cached reply that `check` now rejects is ignored.
+    pub async fn complete_checked(
+        &self,
+        req: &ChatRequest,
+        check: impl Fn(&Value) -> Result<(), String>,
+    ) -> Result<LlmReply, AiError> {
         if self.cfg.mode != LlmMode::Live {
             return Err(AiError::Fixture(
                 "SUTRA_LLM_MODE is not live; no request sent".into(),
@@ -102,6 +114,7 @@ impl LlmClient {
         for model in &self.cfg.models {
             if let Some(hit) = self.store.cache_get(&cache_key(model, req)).await
                 && let Ok(value) = serde_json::from_str(&hit)
+                && check(&value).is_ok()
             {
                 return Ok(LlmReply {
                     value,
@@ -120,6 +133,7 @@ impl LlmClient {
                 match self.attempt(model, req).await {
                     Ok(content) => match extract_json(&content) {
                         Ok(value) => {
+                            check(&value).map_err(AiError::Validation)?;
                             let key = cache_key(model, req);
                             self.store.cache_put(&key, &value.to_string()).await;
                             return Ok(LlmReply {
