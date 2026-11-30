@@ -14,6 +14,8 @@ services:
     logging: *logging
 
   gateway:
+    # The last write to Loki and Postgres needs longer than the default 10 s.
+    stop_grace_period: 25s
     build: { context: .., dockerfile: Dockerfile }
     image: logsutra-gateway
     environment:
