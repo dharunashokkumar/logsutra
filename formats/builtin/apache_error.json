@@ -1,0 +1,24 @@
+{
+  "id": "apache_error",
+  "name": "Apache error log",
+  "origin": "builtin",
+  "line_regex": "^\\[(?P<ts>\\w{3} \\w{3} [ \\d]\\d \\d{2}:\\d{2}:\\d{2} \\d{4})\\] \\[(?P<level>\\w+)\\](?: (?P<content>.*))?$",
+  "ts_format": "%a %b %d %H:%M:%S %Y",
+  "ts_field": "ts",
+  "severity_field": "level",
+  "content_field": "content",
+  "fields": [
+    {
+      "name": "level",
+      "description": "log level",
+      "sensitive": false
+    }
+  ],
+  "sensitive_params": [
+    "client"
+  ],
+  "samples": [
+    "[Sat Dec 05 10:15:04 2026] [error] [client 198.51.100.23] File does not exist: /usr/local/apache2/htdocs/wp-admin",
+    "[Sun Dec 04 04:47:44 2005] [notice] workerEnv.init() ok /etc/httpd/conf/workers2.properties"
+  ]
+}

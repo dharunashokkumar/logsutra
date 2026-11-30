@@ -1,0 +1,29 @@
+{
+  "id": "openssh",
+  "name": "OpenSSH (syslog)",
+  "origin": "builtin",
+  "line_regex": "^(?P<ts>[A-Z][a-z]{2} [ \\d]\\d \\d{2}:\\d{2}:\\d{2}) (?P<host>\\S+) sshd(?:-session|-auth)?\\[(?P<pid>\\d+)\\]:(?: (?P<content>.*))?$",
+  "ts_format": "%b %e %H:%M:%S",
+  "ts_field": "ts",
+  "severity_field": null,
+  "content_field": "content",
+  "fields": [
+    {
+      "name": "host",
+      "description": "hostname",
+      "sensitive": false
+    },
+    {
+      "name": "pid",
+      "description": "process id",
+      "sensitive": false
+    }
+  ],
+  "sensitive_params": [
+    "user",
+    "src_ip"
+  ],
+  "samples": [
+    "Dec  5 10:15:02 ssh-01 sshd[2211]: Failed password for root from 203.0.113.9 port 52144 ssh2"
+  ]
+}

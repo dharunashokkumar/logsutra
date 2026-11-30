@@ -1,0 +1,31 @@
+{
+  "id": "hadoop",
+  "name": "Hadoop (log4j)",
+  "origin": "builtin",
+  "line_regex": "^(?P<ts>\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2},\\d{3}) +(?P<level>[A-Z]+) +\\[(?P<thread>[^\\]]*)\\] (?P<component>\\S+):(?: (?P<content>.*))?$",
+  "ts_format": "%Y-%m-%d %H:%M:%S,%3f",
+  "ts_field": "ts",
+  "severity_field": "level",
+  "content_field": "content",
+  "fields": [
+    {
+      "name": "level",
+      "description": "log level",
+      "sensitive": false
+    },
+    {
+      "name": "thread",
+      "description": "thread name",
+      "sensitive": false
+    },
+    {
+      "name": "component",
+      "description": "logger class",
+      "sensitive": false
+    }
+  ],
+  "sensitive_params": [],
+  "samples": [
+    "2026-12-05 10:15:05,978 INFO [main] org.apache.hadoop.mapreduce.v2.app.MRAppMaster: Executing with tokens:"
+  ]
+}
