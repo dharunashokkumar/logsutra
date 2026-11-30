@@ -6,14 +6,16 @@
 #   2026-12-05 10:15:02,123 - INFO  [QuorumPeer[myid=1]/0.0.0.0:2181:FastLeaderElection@774] - ...
 file="${ZK_FILE:-/data/Zookeeper_2k.log}"
 [ -r "$file" ] || { echo "zookeeper replay: cannot read $file" >&2; exit 1; }
+TZ=UTC
+export TZ
 exec awk -v file="$file" -v rate="${ZK_RATE:-3}" -v count="${ZK_COUNT:-0}" '
-function now(   cmd, t, ms) {
-    cmd = "date -u \"+%Y-%m-%d %H:%M:%S.%N\""
-    cmd | getline t
-    close(cmd)
-    ms = substr(t, 21, 3)
-    if (ms !~ /^[0-9][0-9][0-9]$/) ms = sprintf("%03d", int(rand() * 1000))
-    return substr(t, 1, 19) "," ms
+# busybox date has no nanoseconds, so milliseconds only count up within a second.
+function now(   t) {
+    t = systime()
+    ms = (t == last) ? ms + 1 + int(rand() * 40) : int(rand() * 40)
+    if (ms > 999) ms = 999
+    last = t
+    return strftime("%Y-%m-%d %H:%M:%S", t) sprintf(",%03d", ms)
 }
 BEGIN {
     srand()
@@ -21,18 +23,19 @@ BEGIN {
     stamp = "^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9],[0-9][0-9][0-9]"
     n = 0
     while (count == 0 || n < count) {
-        read = 0
+        printed = 0
         while ((count == 0 || n < count) && (getline line < file) > 0) {
-            read++
             sub(/\r$/, "", line)
             if (line == "") continue
             if (match(line, stamp)) line = now() substr(line, RLENGTH + 1)
             print line
             fflush()
             n++
+            printed++
             if (pause > 0) system("sleep " pause)
         }
         close(file)
-        if (read == 0) { print "zookeeper replay: " file " is empty" > "/dev/stderr"; exit 1 }
+        # An empty file, or one with only blank lines, would otherwise loop at full CPU.
+        if (!printed) { print "zookeeper replay: " file " has no lines" > "/dev/stderr"; exit 1 }
     }
 }'

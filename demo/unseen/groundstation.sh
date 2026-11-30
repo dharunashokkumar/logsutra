@@ -4,16 +4,18 @@
 # on alpine's busybox. Every station, satellite and operator id here is fictional.
 #
 #   GS-07|2026-12-05 10:15:02.123|SAT=CARTO-3|AZ=123.4|EL=45.1|SNR=12.3dB|EVT=LOCK_ACQUIRED|OP=op_3fa91c
+TZ=UTC
+export TZ
 exec awk -v rate="${GS_RATE:-5}" -v count="${GS_COUNT:-0}" '
 function pick(list, n) { return list[int(rand() * n) + 1] }
-function now(   cmd, t, ms) {
-    cmd = "date -u \"+%Y-%m-%d %H:%M:%S.%N\""
-    cmd | getline t
-    close(cmd)
-    ms = substr(t, 21, 3)
-    # busybox builds without nanoseconds print "%N" or nothing: invent the milliseconds.
-    if (ms !~ /^[0-9][0-9][0-9]$/) ms = sprintf("%03d", int(rand() * 1000))
-    return substr(t, 1, 19) "." ms
+# busybox date has no nanoseconds, so milliseconds are made up, and only count up within a
+# second (the same as demo/hadoop/replay.sh).
+function now(   t) {
+    t = systime()
+    ms = (t == last) ? ms + 1 + int(rand() * 40) : int(rand() * 40)
+    if (ms > 999) ms = 999
+    last = t
+    return strftime("%Y-%m-%d %H:%M:%S", t) sprintf(".%03d", ms)
 }
 BEGIN {
     srand()

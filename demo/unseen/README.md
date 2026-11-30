@@ -10,6 +10,7 @@ stack, so `make unseen` downloads nothing at the venue.
 | `demo-zookeeper` | `zookeeper.sh` | LogHub `Zookeeper_2k.log` replayed with current timestamps, 3 lines/s, looping |
 
 ```
+cp -n .env.example .env                  # once; every make target that runs compose reads it
 make unseen                              # docker compose --profile unseen up -d
 docker compose -f deploy/docker-compose.yml --project-directory deploy --profile unseen down
 ```
