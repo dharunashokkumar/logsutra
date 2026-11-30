@@ -3,9 +3,19 @@
 use async_trait::async_trait;
 use sutra_types::*;
 
+pub mod client;
+pub mod config;
+pub mod extract;
+pub mod limiter;
 pub mod mock;
+pub mod store;
 
+pub use client::{ChatRequest, LlmClient, LlmReply, cache_key};
+pub use config::{ApiKey, LlmConfig};
+pub use extract::extract_json;
+pub use limiter::RateLimiter;
 pub use mock::MockAi;
+pub use store::{LlmStore, MemoryStore};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AiError {

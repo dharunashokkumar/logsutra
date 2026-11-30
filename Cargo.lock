@@ -3230,8 +3230,12 @@ name = "sutra-ai"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "axum",
+ "chrono",
+ "reqwest",
  "serde",
  "serde_json",
+ "sha2 0.11.2",
  "sutra-types",
  "thiserror 2.0.21",
  "tokio",
