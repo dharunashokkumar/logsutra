@@ -185,7 +185,7 @@ fn pattern(p: &str) -> Regex {
 }
 
 static IPV4: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r"(?:[0-9]{1,3}\.){3}[0-9]{1,3}|\bip-(?:[0-9]{1,3}-){3}[0-9]{1,3}"));
+    LazyLock::new(|| pattern(r"(?:[0-9]{1,3}\.){3}[0-9]{1,3}|(?:[0-9]{1,3}-){3}[0-9]{1,3}"));
 static IPV6: LazyLock<Regex> = LazyLock::new(|| {
     pattern(r"[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?:(?:\.[0-9]{1,3}){3})?")
 });
@@ -216,7 +216,7 @@ static SECRET_KEY: LazyLock<Regex> = LazyLock::new(|| {
 /// A key whose value names a person. An empty `key=` must not swallow the next word.
 static USER_KEY: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
-        r#"(?i)(?:\w*user|\w*user_?name|\w*user_?id|usr|\w*login|account|acct|\w*operator|owner|logname|e?mail|pass|(?:\b|_)op)["']?(?:=|\s*:\s*|\s+=\s+)"#,
+        r#"(?i)(?:\w*user|\w*user_?name|\w*user_?id|usr|\w*login|account|acct|\w*operator|owner|logname|rhost|e?mail|pass|(?:\b|_)op)["']?(?:=|\s*:\s*|\s+=\s+)"#,
     )
 });
 
@@ -225,6 +225,8 @@ static USER_TEXT: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     [
         r#"(?i)\b(?:user|username) +([^\s,;:()\[\]{}"'|=]+)"#,
         r"(?i)\bfor (?:(?:invalid|illegal) user )?(\S+) from\b",
+        r"(?i)\b(?:failures?|password|login|access|account) for (?:(?:(?:invalid|illegal) )?user )?(\S+)",
+        r"(?i)\bgetaddrinfo for (\S+)",
     ]
     .map(pattern)
     .into()
@@ -302,7 +304,7 @@ fn find_values(line: &str, spans: &mut Spans) {
         }
     }
     for m in IPV4.find_iter(line) {
-        let start = m.start() + if m.as_str().starts_with("ip-") { 3 } else { 0 };
+        let start = m.start();
         let text = &line[start..m.end()];
         let digit_at = |i: usize| bytes.get(i).is_some_and(u8::is_ascii_digit);
         let cut = digit_at(m.end()) || (start > 0 && digit_at(start - 1));

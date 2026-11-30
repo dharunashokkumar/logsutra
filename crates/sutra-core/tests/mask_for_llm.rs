@@ -244,3 +244,49 @@ fn hostile_lines_do_not_panic() {
     let long = "password=user=10.0.0.1@".repeat(200);
     assert_eq!(mask(&long).len(), long.len());
 }
+
+#[test]
+fn addresses_written_into_host_names_do_not_survive() {
+    for (line, value) in [
+        (
+            "rhost=ec2-52-80-34-196.cn-north-1.example.com",
+            "52-80-34-196",
+        ),
+        (
+            "checking getaddrinfo for 195-154-37-122.rev.example.eu [1.2.3.4]",
+            "195-154-37-122",
+        ),
+        (
+            "peer 191-210-223-172.user.example.br gone",
+            "191-210-223-172",
+        ),
+        ("rhost=gateway7.corp.example  user=x", "gateway7"),
+        (
+            "checking getaddrinfo for ns.example.com [1.2.3.4]",
+            "ns.example",
+        ),
+    ] {
+        assert!(!mask(line).contains(value), "{line} -> {}", mask(line));
+        assert_eq!(shape(&mask(line)).len(), line.len());
+    }
+}
+
+#[test]
+fn names_after_failures_for_do_not_survive() {
+    let line = "Disconnecting: Too many authentication failures for webadmin [preauth]";
+    let masked = mask(line);
+    assert!(!masked.contains("webadmin"), "{masked}");
+    assert!(masked.starts_with("Disconnecting: Too many authentication failures for "));
+    assert!(masked.ends_with(" [preauth]"));
+}
+
+#[test]
+fn slots_of_a_template_survive() {
+    for t in [
+        "Failed password for <*> from <*> port <*> ssh2",
+        "user=<*> rhost=<*> token=<*>",
+        "Invalid user <*> from <*>",
+    ] {
+        assert_eq!(mask(t), t);
+    }
+}

@@ -326,7 +326,12 @@ impl Namer {
         if batch.is_empty() {
             return;
         }
-        let call = app.ai.name(batch.clone());
+        // Names come back by id, so the model never needs the real text.
+        let masked = batch.iter().map(|t| TemplateToName {
+            template: mask_for_llm(app.config.pseudonym_secret.as_bytes(), &t.template),
+            ..t.clone()
+        });
+        let call = app.ai.name(masked.collect());
         match tokio::time::timeout(self.timing.call, call).await {
             Ok(Ok(named)) => {
                 self.unreachable = 0;
@@ -368,7 +373,11 @@ impl Namer {
                 continue;
             }
             let slots = slots(&t.template);
-            if slots > MAX_SLOTS || t.template.chars().count() > MAX_TEMPLATE_CHARS {
+            let secret = app.config.pseudonym_secret.as_bytes();
+            if slots > MAX_SLOTS
+                || t.template.chars().count() > MAX_TEMPLATE_CHARS
+                || self::slots(&mask_for_llm(secret, &t.template)) != slots
+            {
                 self.store(app, &t.template, numbered(slots));
                 continue;
             }
@@ -998,6 +1007,21 @@ mod tests {
         );
         let sent = FakeAi::of(&app).name_requests.lock().unwrap().remove(0);
         assert_eq!(sent[0].template, "port <*> open");
+    }
+
+    /// A name that never varies stays a literal of the template.
+    #[tokio::test]
+    async fn literals_of_a_template_are_masked_but_the_names_are_stored_for_the_real_text() {
+        let (app, _stop) = app(FakeAi::default());
+        observe(&app, "Failed password for kumar from host port 1 ssh2", 2);
+        answer(&app, &["port"]);
+        Namer::new(FAST).tick(&app, Utc::now()).await;
+        let sent = FakeAi::of(&app).name_requests.lock().unwrap().remove(0);
+        let text = &sent[0].template;
+        assert!(!text.contains("kumar"), "{text}");
+        assert!(text.ends_with(" from host port <*> ssh2"), "{text}");
+        let real = "Failed password for kumar from host port <*> ssh2";
+        assert_eq!(*app.registry.names(real).unwrap(), [param("port")]);
     }
 
     #[tokio::test]

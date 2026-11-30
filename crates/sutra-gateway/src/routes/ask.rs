@@ -8,6 +8,7 @@ use axum::{Json, extract::State, http::StatusCode};
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use sutra_ai::{AiError, LogQlExecutor};
+use sutra_core::clean::mask_for_llm;
 use sutra_types::{AskContext, AskRequest, AskResponse, TemplateHint};
 
 use super::Error;
@@ -134,6 +135,7 @@ fn context(app: &App) -> AskContext {
         ),
         ("severity".to_owned(), severities.map(str::to_owned).into()),
     ]);
+    let secret = app.config.pseudonym_secret.as_bytes();
     let mut templates = app.registry.templates();
     templates.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.id.cmp(&b.id)));
     templates.truncate(TEMPLATES);
@@ -141,7 +143,8 @@ fn context(app: &App) -> AskContext {
         .into_iter()
         .map(|t| TemplateHint {
             id: t.id,
-            template: cut(&t.template, MAX_TEMPLATE_CHARS),
+            // Literals may hold values that never varied.
+            template: cut(&mask_for_llm(secret, &t.template), MAX_TEMPLATE_CHARS),
             param_names: t.param_names,
         })
         .collect();
@@ -684,6 +687,17 @@ mod tests {
         assert_eq!(sent.context.labels["format"], ["unknown"]);
         assert_eq!(sent.context.templates[0].template, "port <*> open");
         assert_eq!(sent.context.templates.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn literals_of_templates_are_masked() {
+        let (app, _stop) = app(FakeAi::default());
+        observe(&app, "Failed password for kumar from host port 1 ssh2", 2);
+        answer(&app, request("who?", "10m"), SECOND).await.unwrap();
+        let sent = FakeAi::of(&app).asked.lock().unwrap().remove(0);
+        let text = &sent.context.templates[0].template;
+        assert!(!text.contains("kumar"), "{text}");
+        assert!(text.ends_with(" from host port <*> ssh2"), "{text}");
     }
 
     #[tokio::test]
