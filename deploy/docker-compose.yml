@@ -118,7 +118,61 @@ services:
     mem_limit: 32m
     logging: *logging
 
+  demo-ssh:
+    build: ../demo/ssh
+    image: logsutra-demo-ssh
+    hostname: ssh-01
+    labels: { logsutra.collect: "true", logsutra.host: ssh-01 }
+    networks: [ssh]
+    # Holds the password of the normal user while the stack runs. Never published, no port either.
+    volumes: ["ssh-demo:/run/demo"]
+    restart: unless-stopped
+    init: true
+    mem_limit: 64m
+    logging: *logging
+
+  ssh-users:
+    image: logsutra-demo-ssh
+    command: ["sh", "/users.sh"]
+    networks: [ssh]
+    volumes: ["ssh-demo:/run/demo:ro"]
+    depends_on: [demo-ssh]
+    restart: unless-stopped
+    init: true
+    mem_limit: 32m
+    logging: *logging
+
+  # `make attack`: a 30 s password spray, only on demand.
+  ssh-attacker:
+    image: logsutra-demo-ssh
+    profiles: [attack]
+    command: ["sh", "/attack.sh"]
+    networks: [ssh]
+    init: true
+    mem_limit: 64m
+    logging: *logging
+
+  demo-hadoop:
+    image: alpine:3.22
+    hostname: hadoop-01
+    labels: { logsutra.collect: "true", logsutra.host: hadoop-01 }
+    command: ["sh", "/replay.sh"]
+    environment: { HADOOP_RATE: "${HADOOP_RATE:-5}" }
+    networks: [hadoop]
+    volumes:
+      - ../demo/hadoop/replay.sh:/replay.sh:ro,z
+      - ../fixtures/loghub/Hadoop_2k.log:/data/Hadoop_2k.log:ro,z
+    restart: unless-stopped
+    init: true
+    mem_limit: 32m
+    logging: *logging
+
 volumes:
   postgres-data:
   loki-data:
   alloy-data:
+  ssh-demo:
+
+networks:
+  ssh: { internal: true }
+  hadoop: { internal: true }
