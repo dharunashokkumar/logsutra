@@ -326,14 +326,16 @@ fn find_values(line: &str, spans: &mut Spans) {
         let (start, end) = value_at(line, m.end());
         spans.add(start, end, Kind::Text);
     }
-    // Behind `=`, a quote or a tight colon even what looks like a time is a user value. `Last
-    // login: Sat Dec  5 10:15:02` is prose, so there the time wins.
+    // Even what looks like a time is a user value, except in `Last login: Sat Dec  5 10:15:02`.
     let keys: Vec<_> = USER_KEY.find_iter(line).collect();
     let user_values = |spans: &mut Spans, strict: bool| {
         for m in &keys {
-            let quoted = line[m.end()..].starts_with(['"', '\'']);
-            let prose = m.as_str().contains(':') && m.as_str().ends_with(char::is_whitespace);
-            if strict == (quoted || !prose) {
+            let last = line[..m.start()]
+                .trim_end()
+                .to_ascii_lowercase()
+                .ends_with("last");
+            let prose = last && m.as_str().to_ascii_lowercase().starts_with("login");
+            if strict != prose {
                 let (start, end) = value_at(line, m.end());
                 spans.add(start, end, Kind::Text);
             }

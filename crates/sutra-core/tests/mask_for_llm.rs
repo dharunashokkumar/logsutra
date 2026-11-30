@@ -306,7 +306,7 @@ fn name_fields_do_not_survive() {
     ] {
         let masked = mask(line);
         assert!(!masked.contains(value), "{line} -> {masked}");
-        assert_eq!(shape(&masked).len(), line.len());
+        assert_eq!(shape(&masked), shape(line));
     }
 }
 
@@ -317,6 +317,8 @@ fn timestamp_shaped_user_values_do_not_survive() {
         ("login=20261130T101502 ok", "20261130T101502"),
         ("operator=10:15:02 ok", "10:15:02"),
         (r#"{"user": "2026-11-30"}"#, "2026-11-30"),
+        ("user: 2026-11-30 ok", "2026-11-30"),
+        ("name : 10:15:02 ok", "10:15:02"),
         ("Failed password for 2026-11-30 from 1.2.3.4", "2026-11-30"),
     ] {
         let masked = mask(line);

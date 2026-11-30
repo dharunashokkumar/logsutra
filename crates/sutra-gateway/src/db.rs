@@ -265,17 +265,11 @@ fn apply(stored: Stored, registry: &Registry, session: &mut Session) {
     add_formats(stored.formats, registry);
     for mut source in stored.sources {
         // Nothing is learning any more, and a format that is gone cannot be named.
-        if source
-            .format
-            .as_ref()
-            .is_some_and(|f| registry.format(f).is_none())
-        {
-            source.format = None;
+        let known = source.format.take_if(|f| registry.format(f).is_some());
+        if known.is_none() && source.status != SourceState::Generic {
             source.status = SourceState::Detecting;
         }
-        if source.status == SourceState::Learning {
-            source.status = SourceState::Detecting;
-        }
+        source.format = known;
         registry.set_source(source);
     }
     let mut clusters = HashMap::new();
@@ -840,6 +834,11 @@ mod tests {
                     status: SourceState::Learning,
                     ..source("learning", None)
                 },
+                source("nameless", None),
+                SourceStatus {
+                    status: SourceState::Generic,
+                    ..source("generic", None)
+                },
             ],
         };
         let (r, mut session) = (Registry::default(), Session::new());
@@ -869,6 +868,8 @@ mod tests {
         assert_eq!(s("gone").format, None);
         assert_eq!(s("gone").status, SourceState::Detecting);
         assert_eq!(s("learning").status, SourceState::Detecting);
+        assert_eq!(s("nameless").status, SourceState::Detecting);
+        assert_eq!(s("generic").status, SourceState::Generic);
     }
 
     // The tests below need a Postgres of their own:

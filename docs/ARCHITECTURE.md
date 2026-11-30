@@ -29,9 +29,6 @@ Bounds on hostile input: 10,000 templates per format (then the catch-all `T0000`
 
 ## Known limits
 
-- Params and lines reach Loki and the template samples uncleaned until D9.
-- A line over Loki's `max_line_size` (1 MB) is accepted and then given up.
-- Without Postgres, the per-minute counters waiting to be saved are not bounded.
-- The byte budget of the queues leaves out the labels of a push.
-- `mask_for_llm` does not know fields such as `first_name`, and keeps values shaped like a timestamp.
+- Params and lines reach Loki, `param_stats` and the live stream uncleaned until D9. Template samples are masked when read.
+- A line over 1,000,000 bytes is cut to that (Loki's `max_line_size` is 1 MB); `orig_bytes` in its metadata says how long it was.
 - With the mock AI, `/ask` returns canned rows when its query finds nothing.
