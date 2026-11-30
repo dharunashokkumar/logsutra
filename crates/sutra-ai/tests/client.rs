@@ -136,6 +136,40 @@ async fn cached_prompt_makes_no_request() {
 }
 
 #[tokio::test]
+async fn a_rejected_reply_is_not_cached() {
+    let (base, f) = fake(vec![], OK).await;
+    let c = client(config(&base, &["m1", "m2"]));
+    let err = c
+        .complete_checked(&req("same"), |_| Err("no".into()))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, AiError::Validation(ref e) if e == "no"),
+        "{err:?}"
+    );
+    // No other model was tried for a rejected reply.
+    assert_eq!(f.models(), ["m1"]);
+    // The next call asks again instead of answering from the cache.
+    let again = c.complete(&req("same")).await.unwrap();
+    assert!(!again.cached);
+    assert_eq!(f.hits(), 2);
+}
+
+#[tokio::test]
+async fn a_cached_reply_the_check_now_rejects_is_asked_again() {
+    let (base, f) = fake(vec![], OK).await;
+    let c = client(config(&base, &["m1"]));
+    c.complete(&req("same")).await.unwrap();
+    assert_eq!(f.hits(), 1);
+    let err = c
+        .complete_checked(&req("same"), |_| Err("stale".into()))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AiError::Validation(_)), "{err:?}");
+    assert_eq!(f.hits(), 2);
+}
+
+#[tokio::test]
 async fn fifty_first_call_of_the_day_is_refused_without_a_request() {
     let (base, f) = fake(vec![], OK).await;
     let c = client(config(&base, &["m1"]));

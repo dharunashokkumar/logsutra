@@ -147,7 +147,7 @@ async fn a_rejected_answer_is_retried_once_with_the_error() {
 
 #[tokio::test]
 async fn two_rejected_answers_end_in_an_error_and_nothing_is_cached() {
-    let bad = r#"{"id": "gs", "line_regex": "^(?P<content>NOPE.*)$"}"#;
+    let bad = r#"{"id": "gs", "line_regex": "^(?P<station>GS)(?P<content>NOPE.*)$"}"#;
     let (base, f) = fake(vec![], Reply::Content(bad)).await;
     let c = Arc::new(client(config(&base, &["m1"])));
     let learner = LlmFormatLearner::new(c.clone());
@@ -190,6 +190,34 @@ async fn bad_requests_make_no_call() {
     many.push(many[0].clone());
     assert!(learner.learn(req("demo-x", many)).await.is_err());
     assert_eq!(f.hits(), 0);
+}
+
+#[tokio::test]
+async fn a_dotted_service_name_is_learned_and_recorded_under_a_clean_name() {
+    let dir = std::env::temp_dir().join(format!("sutra-ai-learn-dot-{}", std::process::id()));
+    let (base, _f) = fake(vec![], Reply::Content(as_reply("demo-groundstation"))).await;
+    let mut cfg = config(&base, &["m1"]);
+    cfg.record_dir = Some(dir.clone());
+    let learner = LlmFormatLearner::new(Arc::new(client(cfg)));
+    learner
+        .learn(req("demo.groundstation", groundstation()))
+        .await
+        .unwrap();
+    assert!(dir.join("learn_demo_groundstation.json").exists());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn the_ground_station_fixture_splits_every_key_into_a_group() {
+    let spec = fixture("demo-groundstation").spec;
+    let re = regex::Regex::new(&spec.line_regex).unwrap();
+    let lines = groundstation();
+    let caps = re.captures(&lines[0]).unwrap();
+    assert!(caps["content"].starts_with("EVT="), "{}", &caps["content"]);
+    for g in ["station", "ts", "sat", "az", "el", "snr", "operator"] {
+        assert!(caps.name(g).is_some(), "{g}");
+    }
+    assert_eq!(&caps["operator"], "op_3fa91c");
 }
 
 #[tokio::test]

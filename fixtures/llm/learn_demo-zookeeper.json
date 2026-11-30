@@ -16,8 +16,8 @@
       },
       {
         "name": "thread",
-        "description": "thread and class that logged the event",
-        "sensitive": false
+        "description": "thread and class that logged the event; holds peer addresses on some lines (/10.10.34.11:3888)",
+        "sensitive": true
       },
       {
         "name": "src_line",
@@ -25,7 +25,9 @@
         "sensitive": false
       }
     ],
-    "sensitive_params": [],
+    "sensitive_params": [
+      "thread"
+    ],
     "samples": [
       "2026-12-05 10:15:02,123 - INFO  [QuorumPeer[myid=1]/0:0:0:0:0:0:0:0:2181:FastLeaderElection@774] - Notification time out: 3200",
       "2026-12-05 10:15:03,410 - WARN  [SendWorker:188978561024:QuorumCnxManager$SendWorker@688] - Send worker leaving thread"

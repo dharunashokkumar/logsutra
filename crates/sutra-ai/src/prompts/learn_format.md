@@ -29,10 +29,13 @@ samples were already replaced by fake values of the same shape.
 - It is compiled by the Rust `regex` crate. There is **no lookaround** (`(?=`, `(?!`, `(?<=`,
   `(?<!`) and **no backreferences** (`\1`, `\k<name>`). Named groups are `(?P<name>...)`.
 - At most 2000 characters. Escape JSON correctly: a regex `\d` is written `"\\d"`.
-- It must match at least 80% of the sample lines, from the start of the line to the end.
+- It must match at least 80% of the sample lines, from the start of the line to the end: start
+  with `^`, end with `$`, and put any `|` alternation inside a group. A pattern that matches any
+  line, such as `^(?P<content>.*)$`, is rejected.
 - It must have a group named `content` holding the free-text or variable part of the event, and
   a group named `ts` when lines carry a timestamp. Keep the header (timestamp, level, host, ids)
-  in their own groups and the rest in `content`.
+  in their own groups and the rest in `content`. `key=value` pairs with a fixed position get
+  their own groups too.
 - Prefer simple classes such as `\S+`, `\d+`, `[^\]]*` over `.*` except for `content`.
 
 # Rules for the rest
@@ -44,7 +47,9 @@ samples were already replaced by fake values of the same shape.
 - Mark a field sensitive, and list it in `sensitive_params`, when it identifies a person or an
   account (user names, operator ids, emails, phone numbers, national ids), or holds a secret,
   token or client address. Station ids, process ids, thread names and status codes are not
-  sensitive.
+  sensitive, unless they hold an address.
+- A sensitive name must be a named group of `line_regex` (or a `name=` key inside `content`),
+  because values are cleaned by that name.
 
 # Example 1
 
@@ -61,7 +66,7 @@ SAMPLES>>>
 Output:
 
 ```json
-{"id": "billing", "name": "Billing service", "line_regex": "^\\[(?P<ts>\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z)\\] (?P<level>[A-Z]+) (?P<node>\\S+) (?P<content>.*)$", "ts_format": "%Y-%m-%dT%H:%M:%SZ", "ts_field": "ts", "severity_field": "level", "content_field": "content", "fields": [{"name": "level", "description": "log level", "sensitive": false}, {"name": "node", "description": "billing node", "sensitive": false}, {"name": "user", "description": "customer account id (user=)", "sensitive": true}], "sensitive_params": ["user"]}
+{"id": "billing", "name": "Billing service", "line_regex": "^\\[(?P<ts>\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z)\\] (?P<level>[A-Z]+) (?P<node>\\S+) user=(?P<user>\\S+) (?P<content>.*)$", "ts_format": "%Y-%m-%dT%H:%M:%SZ", "ts_field": "ts", "severity_field": "level", "content_field": "content", "fields": [{"name": "level", "description": "log level", "sensitive": false}, {"name": "node", "description": "billing node", "sensitive": false}, {"name": "user", "description": "customer account id (user=)", "sensitive": true}], "sensitive_params": ["user"]}
 ```
 
 # Example 2

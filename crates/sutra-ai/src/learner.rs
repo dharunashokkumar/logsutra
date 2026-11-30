@@ -1,8 +1,9 @@
 //! FormatLearner (S2): up to 20 masked sample lines in, a validated format spec out.
 //!
 //! The spec is model output, so everything in it is checked here in Rust before anybody uses
-//! it: the regex (length, size, no lookaround or backreferences, the `content` group), the
-//! names, the id (it becomes a file name), the match rate and the timestamp format. One retry
+//! it: the regex (length, size, no lookaround or backreferences, anchored, the `content` group
+//! and one more, not a catch-all), the names, sensitive names that a parsed line really has,
+//! the id (it becomes a file name), the match rate and the timestamp format. One retry
 //! carries the validation error back to the model. The gateway checks the result again
 //! against the original lines and saves it.
 
@@ -10,7 +11,7 @@ use std::{collections::BTreeSet, sync::Arc, time::Instant};
 
 use async_trait::async_trait;
 use chrono::{DateTime, TimeZone, Utc};
-use regex::RegexBuilder;
+use regex::{Regex, RegexBuilder};
 use serde::Deserialize;
 use serde_json::Value;
 use sutra_core::{detect::MIN_MATCH_RATE, format::Format};
@@ -66,8 +67,7 @@ impl FormatLearner for LlmFormatLearner {
                         model: reply.model,
                         learn_ms: start.elapsed().as_millis() as u64,
                     };
-                    self.client
-                        .record(&format!("learn_{}", req.service), &learned)?;
+                    self.client.record(&fixture_name(&req.service), &learned)?;
                     return Ok(learned);
                 }
                 Err(AiError::Validation(e)) => error = e,
@@ -78,15 +78,36 @@ impl FormatLearner for LlmFormatLearner {
     }
 }
 
-/// The service name ends up in a fixture file name, so it is held to the same rule as ids.
-fn check_request(req: &LearnRequest) -> Result<(), AiError> {
-    let safe = !req.service.is_empty()
-        && req.service.len() <= 64
-        && req
-            .service
+/// The fixture file name for a service: `learn_<service>` with anything but ASCII letters,
+/// digits, `-` and `_` replaced by `_` (Compose allows dots in service names).
+pub fn fixture_name(service: &str) -> String {
+    let clean: String = service
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    format!("learn_{clean}")
+}
+
+/// A Compose-style service name: it goes in the prompt, so no spaces or markers.
+pub fn service_ok(service: &str) -> bool {
+    service.len() <= 64
+        && service
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-    if !safe {
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric())
+        && service
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
+fn check_request(req: &LearnRequest) -> Result<(), AiError> {
+    if !service_ok(&req.service) {
         return Err(AiError::Validation(format!(
             "unusable service name {:?}",
             req.service
@@ -160,7 +181,19 @@ pub fn validate(value: &Value, samples: &[String]) -> Result<(FormatSpec, f64), 
             cut(&p.id, 80)
         ));
     }
-    check_regex(&p.line_regex)?;
+    let regex = check_regex(&p.line_regex)?;
+    let groups: BTreeSet<&str> = regex.capture_names().flatten().collect();
+    if !groups.iter().any(|g| *g != p.content_field) {
+        return Err(format!(
+            "line_regex needs at least one named group besides {:?} (for example ts, level, host)",
+            p.content_field
+        ));
+    }
+    if PROBES.iter().all(|line| regex.is_match(line)) {
+        return Err(
+            "line_regex matches almost any line; describe the fixed parts of this format".into(),
+        );
+    }
 
     let mut names = BTreeSet::new();
     for f in &p.fields {
@@ -184,6 +217,34 @@ pub fn validate(value: &Value, samples: &[String]) -> Result<(FormatSpec, f64), 
         return Err("ts_field and ts_format must both be set or both be null".into());
     }
 
+    // A sensitive value is cleaned by name, so the name must be something a parsed line has:
+    // a group of line_regex, or a `key=` / `key:` inside the content of the samples.
+    let contents: Vec<String> = samples
+        .iter()
+        .filter_map(|s| regex.captures(s))
+        .filter_map(|c| {
+            c.name(&p.content_field)
+                .map(|m| m.as_str().to_ascii_lowercase())
+        })
+        .collect();
+    let mut sensitive_params = p.sensitive_params.clone();
+    for f in p.fields.iter().filter(|f| f.sensitive) {
+        if !sensitive_params.contains(&f.name) {
+            sensitive_params.push(f.name.clone());
+        }
+    }
+    for name in &sensitive_params {
+        let key_in_content = contents
+            .iter()
+            .any(|c| c.contains(&format!("{name}=")) || c.contains(&format!("{name}:")));
+        if !groups.contains(name.as_str()) && !key_in_content {
+            return Err(format!(
+                "sensitive {name:?} is neither a named group of line_regex nor a {name}= key in \
+                 the content; add a (?P<{name}>...) group"
+            ));
+        }
+    }
+
     let spec = FormatSpec {
         id: p.id,
         name: cut(&p.name, 100),
@@ -201,7 +262,7 @@ pub fn validate(value: &Value, samples: &[String]) -> Result<(FormatSpec, f64), 
                 ..f
             })
             .collect(),
-        sensitive_params: p.sensitive_params,
+        sensitive_params,
         samples: Vec::new(),
     };
     let mut format = Format::compile(spec).map_err(|e| e.to_string())?;
@@ -217,11 +278,14 @@ pub fn validate(value: &Value, samples: &[String]) -> Result<(FormatSpec, f64), 
         ));
     }
     if let Some(ts_format) = &format.spec.ts_format {
-        // `parse` falls back to the receive time when the timestamp does not parse.
-        let sentinel: DateTime<Utc> = Utc.with_ymd_and_hms(1971, 1, 1, 0, 0, 0).unwrap();
+        // `parse` falls back to the receive time when the timestamp does not parse. Two
+        // different receive times tell a fallback from a line that really carries one of them.
+        let a: DateTime<Utc> = Utc.with_ymd_and_hms(1971, 1, 1, 0, 0, 0).unwrap();
+        let b: DateTime<Utc> = Utc.with_ymd_and_hms(1972, 2, 2, 0, 0, 0).unwrap();
         for line in &matching {
-            let header = format.parse(line, sentinel).expect("the line matched");
-            if header.ts == sentinel {
+            let header = format.parse(line, a).expect("the line matched");
+            let again = format.parse(line, b).expect("the line matched");
+            if header.ts == a && again.ts == b {
                 return Err(format!(
                     "ts_format {ts_format:?} does not parse the ts group {:?}",
                     header.ts_raw.unwrap_or_default()
@@ -233,36 +297,115 @@ pub fn validate(value: &Value, samples: &[String]) -> Result<(FormatSpec, f64), 
     Ok((format.spec, rate))
 }
 
-fn check_regex(pattern: &str) -> Result<(), String> {
+/// Lines of no format at all. A regex that matches every one of them would take over every
+/// unseen source the gateway tries it on.
+const PROBES: [&str; 3] = ["", "x", "hello world"];
+
+fn check_regex(pattern: &str) -> Result<Regex, String> {
     if pattern.len() > MAX_PATTERN {
         return Err(format!(
             "line_regex is {} characters; the limit is {MAX_PATTERN}",
             pattern.len()
         ));
     }
-    if ["(?=", "(?!", "(?<=", "(?<!"]
-        .iter()
-        .any(|l| pattern.contains(l))
-    {
-        return Err(
-            "line_regex uses lookaround, which the Rust regex crate does not support".into(),
-        );
-    }
-    let backref = pattern.contains("\\k<")
-        || pattern
-            .as_bytes()
-            .windows(2)
-            .any(|w| w[0] == b'\\' && (b'1'..=b'9').contains(&w[1]));
-    if backref {
-        return Err(
-            "line_regex uses a backreference, which the Rust regex crate does not support".into(),
-        );
-    }
-    RegexBuilder::new(pattern)
+    let scan = Scan::of(pattern);
+    let regex = match RegexBuilder::new(pattern)
         .size_limit(REGEX_SIZE_LIMIT)
         .build()
-        .map_err(|e| format!("line_regex does not compile: {}", cut(&e.to_string(), 300)))?;
-    Ok(())
+    {
+        Ok(regex) => regex,
+        // Explain the two mistakes models make most, then anything else.
+        Err(_) if scan.lookaround => {
+            return Err(
+                "line_regex uses lookaround, which the Rust regex crate does not support".into(),
+            );
+        }
+        Err(_) if scan.backref => {
+            return Err(
+                "line_regex uses a backreference, which the Rust regex crate does not support"
+                    .into(),
+            );
+        }
+        Err(e) => {
+            return Err(format!(
+                "line_regex does not compile: {}",
+                cut(&e.to_string(), 300)
+            ));
+        }
+    };
+    if !pattern.starts_with('^') || !scan.ends_with_anchor || scan.top_level_alternation {
+        return Err(
+            "line_regex must start with ^ and end with $, with no | outside a group, so it \
+             matches whole lines"
+                .into(),
+        );
+    }
+    Ok(regex)
+}
+
+/// What a walk over the pattern finds outside escapes and character classes.
+#[derive(Debug, Default, PartialEq)]
+struct Scan {
+    lookaround: bool,
+    backref: bool,
+    top_level_alternation: bool,
+    ends_with_anchor: bool,
+}
+
+impl Scan {
+    fn of(pattern: &str) -> Self {
+        let b = pattern.as_bytes();
+        let mut s = Scan::default();
+        let (mut i, mut depth, mut class) = (0, 0i32, 0u32);
+        let mut last_anchor = false;
+        while i < b.len() {
+            last_anchor = false;
+            match b[i] {
+                b'\\' => {
+                    let next = b.get(i + 1).copied();
+                    if class == 0
+                        && (matches!(next, Some(b'1'..=b'9'))
+                            || (next == Some(b'k') && b.get(i + 2) == Some(&b'<')))
+                    {
+                        s.backref = true;
+                    }
+                    i += 2;
+                    continue;
+                }
+                b'[' => {
+                    class += 1;
+                    i += 1;
+                    // `]` right after `[` or `[^` is a literal.
+                    if b.get(i) == Some(&b'^') {
+                        i += 1;
+                    }
+                    if b.get(i) == Some(&b']') {
+                        i += 1;
+                    }
+                    continue;
+                }
+                b']' if class > 0 => class -= 1,
+                _ if class > 0 => {}
+                b'(' => {
+                    let rest = &pattern[i..];
+                    if ["(?=", "(?!", "(?<=", "(?<!"]
+                        .iter()
+                        .any(|l| rest.starts_with(l))
+                    {
+                        s.lookaround = true;
+                    }
+                    depth += 1;
+                }
+                b')' => depth -= 1,
+                b'|' if depth == 0 => s.top_level_alternation = true,
+                b'$' => last_anchor = true,
+                _ => {}
+            }
+            i += 1;
+        }
+        s.ends_with_anchor = last_anchor;
+        s
+    }
 }
 
 fn snake(name: &str, what: &str) -> Result<(), String> {
@@ -365,6 +508,80 @@ mod tests {
     }
 
     #[test]
+    fn escaped_look_alikes_are_not_lookaround() {
+        // A literal `(?=` and an escaped backslash before `1` are fine.
+        let scan = Scan::of(r"^\(?=x\\1[(?=]$");
+        assert!(!scan.lookaround && !scan.backref && scan.ends_with_anchor);
+        let ok =
+            r"^PUMP (?P<pump>\d+) \| (?P<ts>\d{2}/\d{2}/\d{4} \d{2}:\d{2}) \|\\? (?P<content>.*)$";
+        assert!(validate(&with("line_regex", json!(ok)), &samples()).is_ok());
+    }
+
+    #[test]
+    fn catch_all_and_unanchored_patterns_are_rejected() {
+        for p in [
+            r"^(?P<content>.*)$",
+            r"(?P<content>[a-d])",
+            r"^PUMP (?P<pump>\d+) \| (?P<ts>.*) \| (?P<content>.*)",
+            r"^PUMP (?P<pump>\d+) (?P<ts>.*) (?P<content>.*)\$",
+            r"^x$|(?P<pump>\d*)(?P<ts>.*)(?P<content>.*)$",
+            r"^(?P<pump>.*?)(?P<ts>.*?)(?P<content>.*)$",
+        ] {
+            let mut v = with("line_regex", json!(p));
+            v["ts_format"] = Value::Null;
+            v["ts_field"] = Value::Null;
+            assert!(validate(&v, &samples()).is_err(), "{p}");
+        }
+        let e = err(with(
+            "line_regex",
+            json!(r"(?P<pump>\d+) \| (?P<ts>.+) \| (?P<content>.*)$"),
+        ));
+        assert!(e.contains("start with ^"), "{e}");
+        let mut v = with("line_regex", json!(r"^(?P<content>PUMP .*)$"));
+        v["ts_format"] = Value::Null;
+        v["ts_field"] = Value::Null;
+        assert!(validate(&v, &samples()).unwrap_err().contains("besides"));
+    }
+
+    #[test]
+    fn a_sensitive_name_must_be_a_group_or_a_key() {
+        let op = json!([{"name": "operator", "description": "", "sensitive": true}]);
+        let e = err(with("fields", op));
+        assert!(e.contains("operator"), "{e}");
+        assert!(err(with("sensitive_params", json!(["operator"]))).contains("operator"));
+        // A group is fine, and a sensitive field is listed in sensitive_params too.
+        let pump = json!([{"name": "pump", "description": "", "sensitive": true}]);
+        let (spec, _) = validate(&with("fields", pump), &samples()).unwrap();
+        assert_eq!(spec.sensitive_params, ["pump"]);
+        // So is a key in the content.
+        let flow = with("sensitive_params", json!(["flow"]));
+        assert!(validate(&flow, &samples()).is_err());
+        let keyed: Vec<String> = samples()
+            .iter()
+            .map(|s| s.replace("flow ", "flow="))
+            .collect();
+        assert!(validate(&flow, &keyed).is_ok());
+    }
+
+    #[test]
+    fn a_timestamp_equal_to_a_sentinel_still_parses() {
+        let line = "PUMP 7 | 01/01/1971 00:00 | flow 1.0 L/min | ok".to_string();
+        assert!(validate(&good(), &[line]).is_ok());
+    }
+
+    #[test]
+    fn dotted_service_names_get_a_clean_file_name() {
+        assert!(service_ok("demo.ground-station_2"));
+        assert_eq!(
+            fixture_name("demo.ground-station_2"),
+            "learn_demo_ground-station_2"
+        );
+        for bad in ["", ".hidden", "../x", "a b", "a/b", &"x".repeat(65)] {
+            assert!(!service_ok(bad), "{bad}");
+        }
+    }
+
+    #[test]
     fn long_and_huge_patterns_are_rejected() {
         let long = format!("^(?P<content>{})$", "a".repeat(MAX_PATTERN));
         assert!(err(with("line_regex", json!(long))).contains("limit"));
@@ -418,6 +635,7 @@ mod tests {
             samples: vec!["a".into(); n],
         };
         assert!(check_request(&req("demo-x", 1)).is_ok());
+        assert!(check_request(&req("demo.x", 1)).is_ok());
         assert!(check_request(&req("../x", 1)).is_err());
         assert!(check_request(&req("demo-x", 0)).is_err());
         assert!(check_request(&req("demo-x", MAX_SAMPLES + 1)).is_err());

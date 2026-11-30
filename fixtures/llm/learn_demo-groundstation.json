@@ -3,7 +3,7 @@
     "id": "groundstation",
     "name": "Ground-station telemetry",
     "origin": "learned",
-    "line_regex": "^(?P<station>GS-\\d{2})\\|(?P<ts>\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{3})\\|(?P<content>SAT=\\S+\\|AZ=[\\d.]+\\|EL=[\\d.]+\\|SNR=[\\d.]+dB\\|EVT=\\w+\\|OP=\\w+)$",
+    "line_regex": "^(?P<station>GS-\\d{2})\\|(?P<ts>\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{3})\\|SAT=(?P<sat>[^|]+)\\|AZ=(?P<az>[\\d.]+)\\|EL=(?P<el>[\\d.]+)\\|SNR=(?P<snr>[\\d.]+)dB\\|(?P<content>EVT=\\w+)\\|OP=(?P<operator>\\w+)$",
     "ts_format": "%Y-%m-%d %H:%M:%S%.3f",
     "ts_field": "ts",
     "severity_field": null,
@@ -12,6 +12,26 @@
       {
         "name": "station",
         "description": "ground station id",
+        "sensitive": false
+      },
+      {
+        "name": "sat",
+        "description": "satellite being tracked (SAT=)",
+        "sensitive": false
+      },
+      {
+        "name": "az",
+        "description": "antenna azimuth in degrees (AZ=)",
+        "sensitive": false
+      },
+      {
+        "name": "el",
+        "description": "antenna elevation in degrees (EL=)",
+        "sensitive": false
+      },
+      {
+        "name": "snr",
+        "description": "signal-to-noise ratio in dB (SNR=)",
         "sensitive": false
       },
       {
