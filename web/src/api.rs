@@ -66,10 +66,11 @@ pub async fn bench() -> Result<BenchReport, String> {
     get("/bench").await
 }
 
-pub async fn ask(question: String) -> Result<AskResponse, String> {
+/// `range` is a Loki-style duration back from now, such as `10m` or `24h`.
+pub async fn ask(question: String, range: String) -> Result<AskResponse, String> {
     let body = AskRequest {
         question,
-        range: "10m".into(),
+        range,
         context: AskContext::default(),
     };
     let req = Request::post("/api/ask")

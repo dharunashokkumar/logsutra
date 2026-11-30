@@ -299,3 +299,15 @@ async fn the_mock_uses_real_rows_when_loki_answers() {
         .unwrap();
     assert_eq!(res.rows, rows(1).as_array().unwrap().clone());
 }
+
+#[test]
+fn the_ask_page_suggests_exactly_these_questions() {
+    let page = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../web/src/pages/ask.rs");
+    let page = std::fs::read_to_string(page).unwrap();
+    for q in SUGGESTED_QUESTIONS {
+        assert!(
+            page.contains(&format!("{q:?}")),
+            "web/src/pages/ask.rs lacks {q:?}"
+        );
+    }
+}
