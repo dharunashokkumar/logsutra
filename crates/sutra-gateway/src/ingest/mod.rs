@@ -15,4 +15,6 @@ pub struct Line {
     pub ts: i64,
     pub text: String,
     pub metadata: BTreeMap<String, String>,
+    /// Bytes charged to the queue budget; set when the line is accepted.
+    pub cost: usize,
 }
