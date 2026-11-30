@@ -1,12 +1,13 @@
 {
-  "title": "SSH password spray against demo-ssh",
+  "title": "SSH password spray from ip_7f3a9c on demo-ssh",
   "severity": "ERROR",
-  "what_happened": "Failed password attempts on demo-ssh rose from about 20 to over 1,000 per minute. Most came from a single source, ip_7f3a9c, trying several account names.",
-  "likely_cause": "Automated password spraying from one host.",
-  "affected": "demo-ssh (ssh-01); accounts root, admin, test, oracle",
+  "what_happened": "Failed SSH password attempts on demo-ssh spiked from a baseline of ~20 to 1,070 in one 10-second bucket at 10:14:30Z. 1,012 of those came from ip_7f3a9c, primarily targeting root (702), admin (201), test (97), and oracle (70). A subsequent error burst of 640 events occurred at 10:14:40Z.",
+  "likely_cause": "An automated password spray attack from ip_7f3a9c.",
+  "affected": "demo-ssh; accounts root, admin, test, oracle",
   "recommended_actions": [
     "Block ip_7f3a9c at the firewall",
-    "Check for accepted logins from ip_7f3a9c",
-    "Disable password authentication and root login over SSH"
+    "Check for any accepted logins from ip_7f3a9c or ip_19be02",
+    "Disable SSH password authentication in favor of keys",
+    "Review the error burst logs at 10:14:40Z for related failures"
   ]
 }
