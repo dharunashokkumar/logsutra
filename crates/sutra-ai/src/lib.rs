@@ -13,6 +13,7 @@ pub mod logql;
 pub mod mock;
 pub mod namer;
 pub mod store;
+pub mod summarize;
 
 pub use ask::LlmLogAsker;
 pub use client::{ChatRequest, LlmClient, LlmReply, cache_key};
@@ -23,6 +24,7 @@ pub use limiter::RateLimiter;
 pub use mock::MockAi;
 pub use namer::LlmTemplateNamer;
 pub use store::{LlmStore, MemoryStore};
+pub use summarize::LlmIncidentSummarizer;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AiError {
