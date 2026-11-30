@@ -31,8 +31,14 @@ pub fn Page() -> impl IntoView {
         tick.track();
         api::sources()
     });
-    let grafana = LocalResource::new(api::grafana_up);
-    let grafana = Signal::derive(move || grafana.get());
+    // Checked again every tick, so a Grafana that starts late still appears. The memo only
+    // changes when the answer does, so the iframes are not rebuilt on every check.
+    let grafana = LocalResource::new(move || {
+        tick.track();
+        api::grafana_up()
+    });
+    let grafana = Memo::new(move |_| grafana.get());
+    let grafana: Signal<Option<bool>> = grafana.into();
 
     // One banner for both calls instead of an error box per section.
     let error = move || {
@@ -41,7 +47,7 @@ pub fn Page() -> impl IntoView {
             _ => return None,
         };
         Some(view! {
-            <div class="mb-6">
+            <div role="alert" class="mb-6">
                 <ErrorBox message=format!(
                     "Cannot reach the gateway ({err}). Retrying every {} s; this page recovers by itself.",
                     REFRESH.as_secs(),
@@ -56,13 +62,13 @@ pub fn Page() -> impl IntoView {
         <section aria-label="Key numbers" class="mb-6">
             {quiet(stats, kpis)}
         </section>
-        <div class="mb-6 grid grid-cols-3 gap-4">
+        <div class="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-3">
             <section aria-label="Ingest rate">{quiet(stats, ingest)}</section>
-            <section aria-label="Sources" class="col-span-2">
+            <section aria-label="Sources" class="min-w-0 lg:col-span-2">
                 {quiet(sources, sources_table)}
             </section>
         </div>
-        <div class="grid grid-cols-2 gap-4">
+        <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <GrafanaPanel
                 title="Lines per second by service"
                 dashboard="ingest"
@@ -98,7 +104,7 @@ where
 
 fn kpis(s: StatsOverview) -> impl IntoView {
     view! {
-        <div class="grid grid-cols-4 gap-4">
+        <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <Kpi label="Lines" value=thousands(s.lines_total) />
             <Kpi label="Lines/sec" value=format!("{:.1}", s.lines_per_sec) />
             <Kpi label="Sources" value=s.sources.to_string() />
