@@ -8,6 +8,7 @@ use crate::{layout::Layout, pages::*};
 
 #[component]
 pub fn App() -> impl IntoView {
+    crate::api::provide_live();
     view! {
         <Router>
             <Layout>
