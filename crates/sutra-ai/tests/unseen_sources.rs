@@ -7,7 +7,7 @@ use std::{collections::BTreeSet, path::PathBuf, process::Command};
 
 use sutra_core::{
     detect::{MIN_MATCH_RATE, SAMPLE_SIZE, detect},
-    format::Format,
+    format::{self, Format},
 };
 use sutra_types::{FormatInfo, LearnedFormat};
 
@@ -55,14 +55,17 @@ fn zookeeper() -> Vec<String> {
 }
 
 fn builtins() -> Vec<Format> {
+    // The real builtins the gateway loads, plus the copies the API fixtures show.
+    let mut builtins = format::load_dir(&root().join("formats/builtin")).unwrap();
+    assert!(builtins.len() >= 4, "expected the four builtins");
     let text = std::fs::read_to_string(root().join("fixtures/api/formats.json")).unwrap();
     let formats: Vec<FormatInfo> = serde_json::from_str(&text).unwrap();
-    let builtins: Vec<Format> = formats
-        .into_iter()
-        .filter(|f| f.spec.origin == sutra_types::FormatOrigin::Builtin)
-        .map(|f| Format::compile(f.spec).unwrap())
-        .collect();
-    assert!(builtins.len() >= 4, "expected the four builtins");
+    builtins.extend(
+        formats
+            .into_iter()
+            .filter(|f| f.spec.origin == sutra_types::FormatOrigin::Builtin)
+            .map(|f| Format::compile(f.spec).unwrap()),
+    );
     builtins
 }
 
