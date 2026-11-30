@@ -117,3 +117,27 @@ fn odd_input_does_not_panic() {
     assert!(mask(" \t ").is_empty());
     check(&[("пользователь=5 é10", "пользователь=<NUM> é10")]);
 }
+
+#[test]
+fn a_plus_sign_is_part_of_the_number() {
+    check(&[("offset +5 of a+5", "offset <NUM> of a+<NUM>")]);
+}
+
+// Attackers choose the lines: cost must grow with the length, not with its square.
+#[test]
+fn many_spans_in_one_line_stay_cheap() {
+    let time = |n: usize| {
+        let line = "/a 1 ".repeat(n);
+        let start = std::time::Instant::now();
+        assert_eq!(mask(&line).len(), 2 * n);
+        start.elapsed().as_secs_f64()
+    };
+    time(1_000);
+    // The best of three: other processes only ever make a run slower.
+    let best = |n| (0..3).map(|_| time(n)).fold(f64::MAX, f64::min);
+    let ratio = best(64_000) / best(8_000);
+    assert!(
+        ratio < 24.0,
+        "8 times the line took {ratio:.1} times as long"
+    );
+}
