@@ -12,13 +12,14 @@ use futures::{
 };
 use gloo_net::{
     http::{Request, Response},
-    websocket::{Message, futures::WebSocket},
+    websocket::{Message, State, futures::WebSocket},
 };
 use leptos::{prelude::*, task::spawn_local};
 use serde::de::DeserializeOwned;
 use sutra_types::*;
 
-/// Every request gives up after this long; `fetch` has no timeout of its own.
+/// Requests made through `get` and `post` give up after this long; `fetch` has no timeout of
+/// its own. (`ask` does not use them yet; see #50.)
 pub const TIMEOUT: Duration = Duration::from_secs(15);
 
 async fn parse<T: DeserializeOwned>(res: Response) -> Result<T, String> {
@@ -329,6 +330,45 @@ enum Step {
     Message(Message),
     Lost,
     Stop,
+    /// Time to look at the handshake again.
+    Tick,
+}
+
+/// How often a socket that is still connecting is checked for its handshake.
+const HANDSHAKE_POLL: Duration = Duration::from_millis(200);
+
+/// Waits for the next message, the stop signal, or (while `handshaking`) a short tick, so a
+/// quiet socket is still seen as open.
+async fn next_step(
+    ws: &mut WebSocket,
+    stop: &mut oneshot::Receiver<()>,
+    handshaking: bool,
+) -> Step {
+    let message = async {
+        match ws.next().await {
+            Some(Ok(msg)) => Step::Message(msg),
+            _ => Step::Lost,
+        }
+    };
+    let stopped = async {
+        let _ = stop.await;
+        Step::Stop
+    };
+    let first = async {
+        match select(pin!(message), pin!(stopped)).await {
+            Either::Left((step, _)) | Either::Right((step, _)) => step,
+        }
+    };
+    if !handshaking {
+        return first.await;
+    }
+    let tick = async {
+        sleep(HANDSHAKE_POLL).await;
+        Step::Tick
+    };
+    match select(pin!(first), pin!(tick)).await {
+        Either::Left((step, _)) | Either::Right((step, _)) => step,
+    }
 }
 
 async fn run(live: Live, mut stop: oneshot::Receiver<()>) {
@@ -337,16 +377,18 @@ async fn run(live: Live, mut stop: oneshot::Receiver<()>) {
     loop {
         live.set(LiveState::Connecting);
         if let Some(mut ws) = url.as_deref().and_then(|u| WebSocket::open(u).ok()) {
+            let mut open = false;
             loop {
-                let step = match select(ws.next(), &mut stop).await {
-                    Either::Left((Some(Ok(msg)), _)) => Step::Message(msg),
-                    Either::Left(_) => Step::Lost,
-                    Either::Right(_) => Step::Stop,
-                };
+                let step = next_step(&mut ws, &mut stop, !open).await;
+                // Open as soon as the handshake is done, even if no message has come yet.
+                if !open && matches!(ws.state(), State::Open) {
+                    open = true;
+                    attempt = 0;
+                    live.set(LiveState::Open);
+                }
                 match step {
+                    Step::Tick => {}
                     Step::Message(msg) => {
-                        attempt = 0;
-                        live.set(LiveState::Open);
                         if let Message::Text(text) = msg
                             && let Ok(event) = serde_json::from_str::<LiveEvent>(&text)
                         {
