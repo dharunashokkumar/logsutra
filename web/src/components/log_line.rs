@@ -57,12 +57,16 @@ pub fn split_params(text: &str, params: &[(String, String)]) -> Vec<Segment> {
 
 /// One log line in monospace with its parameter values highlighted. Log text is attacker
 /// controlled, so it is only ever rendered as text nodes.
+///
+/// Pass `segments` when the caller already knows where each param sits (e.g. from the
+/// template); otherwise the first whole-word occurrence of each value in `params` is marked.
 #[component]
 pub fn LogLine(
     #[prop(into)] text: String,
     #[prop(optional)] params: Vec<(String, String)>,
+    #[prop(optional)] segments: Option<Vec<Segment>>,
 ) -> impl IntoView {
-    let segments = split_params(&text, &params);
+    let segments = segments.unwrap_or_else(|| split_params(&text, &params));
     view! {
         <code class="block whitespace-pre-wrap break-all font-mono text-xs leading-relaxed text-zinc-200">
             {segments
