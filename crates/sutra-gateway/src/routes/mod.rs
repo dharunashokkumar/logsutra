@@ -1,5 +1,5 @@
-//! REST and WebSocket routes (issue #1, section 9). Phase 0 serves `fixtures/api/*.json`; D6
-//! replaces the handlers one file at a time.
+//! REST and WebSocket routes (issue #1, section 9). With `SUTRA_FIXTURE_ROUTES=1` they answer from
+//! `fixtures/api/*.json`, otherwise from the registry and Loki.
 
 pub mod ai;
 pub mod ask;
@@ -12,9 +12,13 @@ pub mod sources;
 pub mod stats;
 pub mod templates;
 
+#[cfg(test)]
+mod tests;
+
 use axum::{
     Json, Router,
-    http::StatusCode,
+    extract::{FromRequestParts, Query},
+    http::{StatusCode, request::Parts},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
@@ -62,6 +66,19 @@ impl IntoResponse for Error {
     }
 }
 
+/// `Query` whose rejection has our error body.
+pub struct Params<T>(pub T);
+
+impl<T: DeserializeOwned, S: Send + Sync> FromRequestParts<S> for Params<T> {
+    type Rejection = Error;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Error> {
+        Query::try_from_uri(&parts.uri)
+            .map(|Query(q)| Self(q))
+            .map_err(|e| Error::new(StatusCode::BAD_REQUEST, e.body_text()))
+    }
+}
+
 /// Reads a fixture, or answers 501 when fixture routes are off. Read per request, so fixtures can
 /// be edited without a restart.
 pub async fn fixture<T: DeserializeOwned>(app: &App, name: &str) -> Result<T, Error> {
@@ -71,6 +88,10 @@ pub async fn fixture<T: DeserializeOwned>(app: &App, name: &str) -> Result<T, Er
             format!("{name} is not implemented yet"),
         ));
     }
+    read_fixture(app, name).await
+}
+
+async fn read_fixture<T: DeserializeOwned>(app: &App, name: &str) -> Result<T, Error> {
     let path = app
         .config
         .fixtures_dir
