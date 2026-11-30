@@ -290,3 +290,50 @@ fn slots_of_a_template_survive() {
         assert_eq!(mask(t), t);
     }
 }
+
+#[test]
+fn name_fields_do_not_survive() {
+    for (line, value) in [
+        ("first_name=Priya ok", "Priya"),
+        ("firstName: Priya", "Priya"),
+        ("last-name=Kumar", "Kumar"),
+        ("user.name=priya done", "priya"),
+        (r#"{"full_name":"Priya K","n":1}"#, "Priya"),
+        ("name=Priya", "Priya"),
+        ("surname: Kumar", "Kumar"),
+        ("customer_id=48213 paid", "48213"),
+        ("employeeId=E1203", "E1203"),
+    ] {
+        let masked = mask(line);
+        assert!(!masked.contains(value), "{line} -> {masked}");
+        assert_eq!(shape(&masked).len(), line.len());
+    }
+}
+
+#[test]
+fn timestamp_shaped_user_values_do_not_survive() {
+    for (line, value) in [
+        ("user=2026-11-30 ok", "2026-11-30"),
+        ("login=20261130T101502 ok", "20261130T101502"),
+        ("operator=10:15:02 ok", "10:15:02"),
+        (r#"{"user": "2026-11-30"}"#, "2026-11-30"),
+        ("Failed password for 2026-11-30 from 1.2.3.4", "2026-11-30"),
+    ] {
+        let masked = mask(line);
+        assert!(!masked.contains(value), "{line} -> {masked}");
+    }
+}
+
+#[test]
+fn header_timestamps_still_survive() {
+    for ts in [
+        "2026-11-30 10:15:02.123",
+        "30/Nov/2026:10:15:02 +0000",
+        "Nov 30 10:15:02",
+    ] {
+        let line = format!("{ts} demo: user=priya logged in");
+        let masked = mask(&line);
+        assert!(masked.starts_with(ts), "{masked}");
+        assert!(!masked.contains("priya"), "{masked}");
+    }
+}

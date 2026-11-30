@@ -22,7 +22,7 @@ Mirrors `crates/sutra-types`, which is the source of truth. Base path `/api`, al
 
 `LiveEvent` is tagged: `{"type": "record" | "source_status" | "incident", "data": {...}}`. `sample=n` sends one record out of every `n`; status and incident events are always sent. A browser must connect from the same origin.
 
-Ingest is outside `/api`: `POST /loki/api/v1/push` takes Loki's protobuf + snappy or JSON body. It answers 204, 400 for a malformed body, 503 when the queue is full so the shipper retries, and 413 for a push that would not fit into empty queues. Caddy does not expose it publicly.
+Ingest is outside `/api`: `POST /loki/api/v1/push` takes Loki's protobuf + snappy or JSON body. It answers 204, 400 for a malformed body, 503 when the queue is full so the shipper retries, and 413 for a push whose bytes would not fit into empty queues. A line over 1,000,000 bytes is cut and gets `orig_bytes` in its metadata. Caddy does not expose it publicly.
 
 `GET /bench` is an addition to the contract table in issue #1: the Benchmarks page needs a route for `bench.json`.
 

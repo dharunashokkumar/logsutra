@@ -43,6 +43,8 @@ const FLUSH_WAIT: Duration = Duration::from_secs(4);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 const SNAPSHOT_EVERY: Duration = Duration::from_secs(30);
 const PRUNE_EVERY: Duration = Duration::from_secs(3600);
+/// More than the pipeline keeps apart (256); older sources are history.
+const MAX_SOURCES: i64 = 1000;
 /// Rows per INSERT; Postgres allows 65535 parameters in one.
 const CHUNK: usize = 1000;
 const SERIES_MINUTES: i64 = 60;
@@ -79,6 +81,7 @@ struct Stored {
     snapshots: Vec<(String, Value)>,
     templates: Vec<(TemplateInfo, u32, Vec<bool>)>,
     counts: Vec<(String, i64, u64)>,
+    sources: Vec<SourceStatus>,
 }
 
 impl Session {
@@ -207,6 +210,29 @@ async fn read(conn: &mut PgConnection) -> sqlx::Result<Stored> {
             .counts
             .push((row.try_get(0)?, row.try_get(1)?, count));
     }
+    let rows = sqlx::query(
+        "SELECT service, host, format_id, status, lines, match_rate, last_seen
+         FROM sources ORDER BY last_seen DESC LIMIT $1",
+    )
+    .bind(MAX_SOURCES)
+    .fetch_all(&mut *conn)
+    .await?;
+    for row in rows {
+        stored.sources.push(SourceStatus {
+            service: row.try_get(0)?,
+            host: row.try_get(1)?,
+            format: row.try_get(2)?,
+            status: match row.try_get::<&str, _>(3)? {
+                "known" => SourceState::Known,
+                "learned" => SourceState::Learned,
+                "generic" => SourceState::Generic,
+                _ => SourceState::Detecting,
+            },
+            lines: row.try_get::<i64, _>(4)?.max(0) as u64,
+            match_rate: row.try_get(5)?,
+            last_seen: row.try_get(6)?,
+        });
+    }
     Ok(stored)
 }
 
@@ -237,6 +263,21 @@ async fn read_formats(conn: &mut PgConnection) -> sqlx::Result<Vec<FormatInfo>> 
 /// Takes over what is consistent and remembers the rest in `session`.
 fn apply(stored: Stored, registry: &Registry, session: &mut Session) {
     add_formats(stored.formats, registry);
+    for mut source in stored.sources {
+        // Nothing is learning any more, and a format that is gone cannot be named.
+        if source
+            .format
+            .as_ref()
+            .is_some_and(|f| registry.format(f).is_none())
+        {
+            source.format = None;
+            source.status = SourceState::Detecting;
+        }
+        if source.status == SourceState::Learning {
+            source.status = SourceState::Detecting;
+        }
+        registry.set_source(source);
+    }
     let mut clusters = HashMap::new();
     for (format, snapshot) in stored.snapshots {
         match Drain::restore(&format, DrainConfig::default(), snapshot) {
@@ -792,6 +833,14 @@ mod tests {
                 ("unknown:T0001".into(), 11, 3),
                 ("broken:T0001".into(), 11, 3),
             ],
+            sources: vec![
+                source("known", Some("good")),
+                source("gone", Some("no such format")),
+                SourceStatus {
+                    status: SourceState::Learning,
+                    ..source("learning", None)
+                },
+            ],
         };
         let (r, mut session) = (Registry::default(), Session::new());
         apply(stored, &r, &mut session);
@@ -812,6 +861,14 @@ mod tests {
         assert_eq!((names[0].name.as_str(), names[0].sensitive), ("port", true));
         assert!(r.format("good").is_some());
         assert!(r.format("bad").is_none());
+        let s = |host| r.source("s", host).unwrap();
+        assert_eq!(s("known").lines, 5);
+        assert_eq!(s("known").format.as_deref(), Some("good"));
+        assert_eq!(s("known").status, SourceState::Learned);
+        // A source must not name a format that is not there, or wait for a learner that died.
+        assert_eq!(s("gone").format, None);
+        assert_eq!(s("gone").status, SourceState::Detecting);
+        assert_eq!(s("learning").status, SourceState::Detecting);
     }
 
     // The tests below need a Postgres of their own:
@@ -884,6 +941,10 @@ mod tests {
         assert_eq!(known.info.learned_at, learned.learned_at);
         assert_eq!(known.info.learn_ms, Some(12));
         assert_eq!(known.info.spec.samples, ["ab"]);
+
+        let s2 = r.source("s", "h").unwrap();
+        assert_eq!((s2.lines, s2.format.as_deref()), (5, Some("gs")));
+        assert_eq!(s2.status, SourceState::Learned);
 
         let again = observe(&r, "port 3 open", now);
         assert_eq!(again.template_id, "unknown:T0001");
