@@ -3255,8 +3255,10 @@ version = "0.1.0"
 dependencies = [
  "ahash",
  "chrono",
+ "csv",
  "hmac",
  "regex",
+ "serde",
  "serde_json",
  "sha2 0.11.2",
  "sutra-types",
