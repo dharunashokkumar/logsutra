@@ -337,6 +337,9 @@ enum Step {
 /// How often a socket that is still connecting is checked for its handshake.
 const HANDSHAKE_POLL: Duration = Duration::from_millis(200);
 
+/// A handshake that has not finished by then is dropped and retried (a proxy can hold it open).
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// Waits for the next message, the stop signal, or (while `handshaking`) a short tick, so a
 /// quiet socket is still seen as open.
 async fn next_step(
@@ -378,8 +381,15 @@ async fn run(live: Live, mut stop: oneshot::Receiver<()>) {
         live.set(LiveState::Connecting);
         if let Some(mut ws) = url.as_deref().and_then(|u| WebSocket::open(u).ok()) {
             let mut open = false;
+            let mut waited = Duration::ZERO;
             loop {
-                let step = next_step(&mut ws, &mut stop, !open).await;
+                let mut step = next_step(&mut ws, &mut stop, !open).await;
+                if !open && matches!(step, Step::Tick) {
+                    waited += HANDSHAKE_POLL;
+                    if waited >= HANDSHAKE_TIMEOUT && !matches!(ws.state(), State::Open) {
+                        step = Step::Lost;
+                    }
+                }
                 // Open as soon as the handshake is done, even if no message has come yet.
                 if !open && matches!(ws.state(), State::Open) {
                     open = true;
@@ -395,7 +405,10 @@ async fn run(live: Live, mut stop: oneshot::Receiver<()>) {
                             live.dispatch(&event);
                         }
                     }
-                    Step::Lost => break,
+                    Step::Lost => {
+                        let _ = ws.close(None, None);
+                        break;
+                    }
                     Step::Stop => {
                         let _ = ws.close(None, None);
                         live.set(LiveState::Idle);
