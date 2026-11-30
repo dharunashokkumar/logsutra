@@ -45,6 +45,7 @@ pub fn app(fixture_routes: bool, loki_url: &str) -> App {
         ai: Box::new(sutra_ai::MockAi::new(repo("fixtures/llm"))),
         llm_mode: LlmMode::Mock,
         registry: Registry::default(),
+        pipeline: Default::default(),
         live: broadcast::channel(1024).0,
         db: None,
         shutdown,
