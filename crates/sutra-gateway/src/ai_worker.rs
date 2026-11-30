@@ -606,6 +606,7 @@ pub mod testing {
             live: tokio::sync::broadcast::channel(64).0,
             db: None,
             shutdown,
+            pipeline: Default::default(),
         });
         let key = Arc::as_ptr(&app) as usize;
         SCRIPTS.lock().unwrap().push((key, script));
