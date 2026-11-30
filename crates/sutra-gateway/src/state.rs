@@ -5,7 +5,7 @@ use sutra_ai::Ai;
 use sutra_types::{LiveEvent, LlmMode};
 use tokio::sync::{broadcast, mpsc::Sender, watch};
 
-use crate::{config::Config, ingest::Line, registry::Registry};
+use crate::{config::Config, ingest::Line, pipeline::Pipeline, registry::Registry};
 
 pub type App = Arc<State>;
 
@@ -19,6 +19,8 @@ pub struct State {
     /// Formats, sources, templates and counters. The only source for REST answers; Postgres
     /// persists it and fills it at startup.
     pub registry: Registry,
+    /// One queue and task per source.
+    pub pipeline: Pipeline,
     /// Every record and status change, for `WS /live`. Nobody listening is not an error.
     pub live: broadcast::Sender<Arc<LiveEvent>>,
     pub db: Option<PgPool>,
