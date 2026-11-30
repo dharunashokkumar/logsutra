@@ -101,6 +101,19 @@ fn align(template: &str, message: &str) -> Option<Vec<Segment>> {
     (at == message.len()).then_some(out)
 }
 
+/// Unnamed `<*>` slots get the names the pipeline gives them: `param_1`, `param_2`, ... in
+/// template order.
+fn name_unnamed(mut segments: Vec<Segment>) -> Vec<Segment> {
+    let mut n = 0;
+    for seg in &mut segments {
+        if seg.param.as_deref() == Some("*") {
+            n += 1;
+            seg.param = Some(format!("param_{n}"));
+        }
+    }
+    segments
+}
+
 /// Highlights for the raw line: the message's segments placed where the message sits in `raw`
 /// (usually at the end, after the header). Without a match the raw line stays plain.
 fn raw_segments(raw: &str, message: &str, message_segments: Vec<Segment>) -> Vec<Segment> {
@@ -189,7 +202,8 @@ struct LiveRow {
 
 impl LiveRow {
     fn new(key: u64, record: Record) -> Self {
-        let message_segments = align(&record.template, &record.message).unwrap_or_else(|| {
+        let aligned = align(&record.template, &record.message).map(name_unnamed);
+        let message_segments = aligned.unwrap_or_else(|| {
             let params: Vec<(String, String)> = record
                 .params
                 .iter()
@@ -199,9 +213,15 @@ impl LiveRow {
         });
         let raw = raw_segments(&record.raw, &record.message, message_segments);
         let template = template_parts(&record.template);
+        let mut unnamed = 0;
         let mut params: Vec<(String, String)> = template
             .iter()
             .filter_map(|p| match p {
+                Part::Slot(name) if name == "*" => {
+                    unnamed += 1;
+                    let name = format!("param_{unnamed}");
+                    record.params.get(&name).map(|v| (name, v.clone()))
+                }
                 Part::Slot(name) => record.params.get(name).map(|v| (name.clone(), v.clone())),
                 Part::Text(_) => None,
             })
@@ -299,6 +319,7 @@ pub fn Page() -> impl IntoView {
                 "Service"
                 <select
                     class="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-sm text-zinc-200"
+                    prop:value=move || filter.get().unwrap_or_default()
                     on:change=move |ev| {
                         let v = event_target_value(&ev);
                         filter.set((!v.is_empty()).then_some(v));
@@ -547,6 +568,12 @@ mod tests {
         );
         let segs = align("<a> <b> done", "x y done").unwrap();
         assert_eq!(marked(&segs), [("a", "x"), ("b", "y")]);
+    }
+
+    #[test]
+    fn unnamed_slots_get_param_numbers() {
+        let segs = name_unnamed(align("got <*> and <*>", "got a and b").unwrap());
+        assert_eq!(marked(&segs), [("param_1", "a"), ("param_2", "b")]);
     }
 
     #[test]
