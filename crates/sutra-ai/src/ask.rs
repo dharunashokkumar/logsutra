@@ -89,7 +89,8 @@ impl LlmLogAsker {
                 .collect();
             *labels = masked;
         }
-        shorten(&row)
+        shorten(&mut row);
+        row
     }
 }
 
@@ -234,16 +235,14 @@ fn data_block(data: &Value) -> String {
     format!("<<<DATA\n{text}\nDATA>>>\n")
 }
 
-/// A row with long log lines cut, so 50 rows stay a small prompt.
-fn shorten(row: &Value) -> Value {
-    let mut row = row.clone();
+/// Cuts a long log line in place, so 50 rows stay a small prompt.
+fn shorten(row: &mut Value) {
     if let Some(line) = row.get_mut("line")
         && let Some(text) = line.as_str()
         && text.chars().count() > MAX_LINE
     {
         *line = Value::String(format!("{}...", cut(text, MAX_LINE)));
     }
-    row
 }
 
 fn cut(s: &str, n: usize) -> String {
@@ -295,10 +294,12 @@ mod tests {
 
     #[test]
     fn long_lines_are_cut() {
-        let row = json!({"line": "x".repeat(2_000), "labels": {}});
-        assert_eq!(shorten(&row)["line"].as_str().unwrap().len(), MAX_LINE + 3);
-        let short = json!({"line": "ok"});
-        assert_eq!(shorten(&short), short);
+        let mut row = json!({"line": "x".repeat(2_000), "labels": {}});
+        shorten(&mut row);
+        assert_eq!(row["line"].as_str().unwrap().len(), MAX_LINE + 3);
+        let mut short = json!({"line": "ok"});
+        shorten(&mut short);
+        assert_eq!(short, json!({"line": "ok"}));
     }
 
     #[test]
