@@ -1,6 +1,6 @@
 use leptos::prelude::*;
 
-use super::{ErrorBox, Skeleton};
+use super::{ErrorBox, Loading};
 
 /// Loading and error states around a fetched value.
 pub fn loaded<T, V>(
@@ -12,15 +12,7 @@ where
     V: IntoView + 'static,
 {
     move || match res.get() {
-        None => view! {
-            <div role="status" class="flex flex-col gap-2">
-                <span class="sr-only">"Loading"</span>
-                <Skeleton class="h-4 w-2/3" />
-                <Skeleton class="h-4 w-1/2" />
-                <Skeleton class="h-4 w-3/5" />
-            </div>
-        }
-        .into_any(),
+        None => view! { <Loading /> }.into_any(),
         Some(Err(e)) => view! { <ErrorBox message=e /> }.into_any(),
         Some(Ok(v)) => render(v).into_any(),
     }

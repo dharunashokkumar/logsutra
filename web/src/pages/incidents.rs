@@ -10,7 +10,7 @@ use sutra_types::{AnomalyFact, AnomalyKind, Incident, IncidentStatus, LiveEvent,
 
 use crate::{
     api,
-    components::{Card, ErrorBox, Title},
+    components::{Card, ErrorBox, Loading, Title},
 };
 
 #[component]
@@ -56,7 +56,7 @@ pub fn Page() -> impl IntoView {
             </button>
         </Show>
         {move || match loaded.get() {
-            None => view! { <p class="animate-pulse text-zinc-500">"Loading"</p> }.into_any(),
+            None => view! { <Loading /> }.into_any(),
             Some(Err(e)) => view! { <ErrorBox message=e /> }.into_any(),
             Some(Ok(())) if shown.with(Vec::is_empty) => {
                 view! {
