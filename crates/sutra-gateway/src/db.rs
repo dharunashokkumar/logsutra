@@ -23,7 +23,8 @@ use sutra_core::{
     format::Format,
 };
 use sutra_types::{
-    FormatInfo, FormatOrigin, FormatSpec, NamedParam, SourceState, SourceStatus, TemplateInfo,
+    FormatInfo, FormatOrigin, FormatSpec, Incident, IncidentStatus, NamedParam, SourceState,
+    SourceStatus, TemplateInfo,
 };
 use tokio::{
     sync::Mutex,
@@ -31,6 +32,7 @@ use tokio::{
 };
 
 use crate::{
+    incidents::MAX_HISTORY,
     registry::{Registry, Template},
     state::App,
 };
@@ -72,6 +74,16 @@ struct Pending {
     /// COMMIT was sent: without an answer, only Postgres knows whether the counts were added.
     committing: bool,
     batch: Vec<Template>,
+    /// Written whole each time, so after a failure writing them again is enough.
+    incidents: Vec<Incident>,
+}
+
+impl Pending {
+    fn put_back(self, registry: &Registry) {
+        registry.put_back(self.batch);
+        let ids: Vec<String> = self.incidents.into_iter().map(|i| i.id).collect();
+        registry.incidents.mark_dirty(&ids);
+    }
 }
 
 /// What `load` reads, before any of it is trusted.
@@ -82,6 +94,7 @@ struct Stored {
     templates: Vec<(TemplateInfo, u32, Vec<bool>)>,
     counts: Vec<(String, i64, u64)>,
     sources: Vec<SourceStatus>,
+    incidents: Vec<Incident>,
 }
 
 impl Session {
@@ -233,7 +246,42 @@ async fn read(conn: &mut PgConnection) -> sqlx::Result<Stored> {
             last_seen: row.try_get(6)?,
         });
     }
+    stored.incidents = read_incidents(conn).await?;
     Ok(stored)
+}
+
+/// Oldest first. One that cannot be read is history nobody can show.
+async fn read_incidents(conn: &mut PgConnection) -> sqlx::Result<Vec<Incident>> {
+    let rows = sqlx::query(
+        "SELECT id, source, started, ended, facts, summary, status
+         FROM incidents ORDER BY started DESC LIMIT $1",
+    )
+    .bind(MAX_HISTORY as i64)
+    .fetch_all(conn)
+    .await?;
+    let mut incidents = Vec::new();
+    for row in rows.into_iter().rev() {
+        let id: String = row.try_get(0)?;
+        let summary: Option<Value> = row.try_get(5)?;
+        let summary = summary.map(serde_json::from_value).transpose();
+        let (Ok(facts), Ok(summary)) = (serde_json::from_value(row.try_get(4)?), summary) else {
+            tracing::warn!(id, "stored incident skipped");
+            continue;
+        };
+        incidents.push(Incident {
+            id,
+            source: row.try_get(1)?,
+            started: row.try_get(2)?,
+            ended: row.try_get(3)?,
+            status: match row.try_get::<&str, _>(6)? {
+                "open" => IncidentStatus::Open,
+                _ => IncidentStatus::Closed,
+            },
+            facts,
+            summary,
+        });
+    }
+    Ok(incidents)
 }
 
 async fn read_formats(conn: &mut PgConnection) -> sqlx::Result<Vec<FormatInfo>> {
@@ -263,6 +311,7 @@ async fn read_formats(conn: &mut PgConnection) -> sqlx::Result<Vec<FormatInfo>> 
 /// Takes over what is consistent and remembers the rest in `session`.
 fn apply(stored: Stored, registry: &Registry, session: &mut Session) {
     add_formats(stored.formats, registry);
+    registry.incidents.restore(stored.incidents);
     for mut source in stored.sources {
         // Nothing is learning any more, and a format that is gone cannot be named.
         let known = source.format.take_if(|f| registry.format(f).is_some());
@@ -421,7 +470,7 @@ async fn save(
         .unwrap_or_else(|_| Err(anyhow::anyhow!("timed out")));
     if result.is_err() {
         if let Some(pending) = session.pending.take_if(|p| !p.committing) {
-            registry.put_back(pending.batch);
+            pending.put_back(registry);
         }
         registry.merge_unsaved(Utc::now().timestamp().div_euclid(60) - SERIES_MINUTES + 1);
     }
@@ -455,6 +504,7 @@ async fn write(
         xid,
         committing: false,
         batch: registry.take_dirty(),
+        incidents: registry.incidents.take_dirty(),
     });
     if !session.loaded {
         sqlx::raw_sql("DELETE FROM templates; DELETE FROM drain_snapshots")
@@ -478,6 +528,7 @@ async fn write(
     write_sources(&mut tx, sources, &infos).await?;
     write_templates(&mut tx, registry, &batch.batch).await?;
     write_counts(&mut tx, &batch.batch).await?;
+    write_incidents(&mut tx, &batch.incidents).await?;
     if snapshots || !session.loaded {
         write_snapshots(&mut tx, registry).await?;
     }
@@ -507,7 +558,7 @@ async fn settle(
         // A refusal means this server never saw the transaction.
         Ok(_) | Err(sqlx::Error::Database(_)) => {
             if let Some(pending) = session.pending.take() {
-                registry.put_back(pending.batch);
+                pending.put_back(registry);
             }
         }
         Err(_) => anyhow::bail!("the state of the last commit is unknown"),
@@ -642,6 +693,36 @@ async fn write_counts(conn: &mut PgConnection, batch: &[Template]) -> sqlx::Resu
         .bind(&ids[at..end])
         .bind(&minutes[at..end])
         .bind(&counts[at..end])
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
+}
+
+async fn write_incidents(conn: &mut PgConnection, incidents: &[Incident]) -> anyhow::Result<()> {
+    for i in incidents {
+        sqlx::query(
+            "INSERT INTO incidents (id, source, started, ended, facts, summary, status)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
+             ON CONFLICT (id) DO UPDATE SET ended = excluded.ended, facts = excluded.facts,
+                 summary = excluded.summary, status = excluded.status",
+        )
+        .bind(&i.id)
+        .bind(clean(&i.source))
+        .bind(i.started)
+        .bind(i.ended)
+        .bind(clean_json(serde_json::to_value(&i.facts)?))
+        .bind(
+            i.summary
+                .as_ref()
+                .map(serde_json::to_value)
+                .transpose()?
+                .map(clean_json),
+        )
+        .bind(match i.status {
+            IncidentStatus::Open => "open",
+            IncidentStatus::Closed => "closed",
+        })
         .execute(&mut *conn)
         .await?;
     }
@@ -840,6 +921,7 @@ mod tests {
                     ..source("generic", None)
                 },
             ],
+            incidents: Vec::new(),
         };
         let (r, mut session) = (Registry::default(), Session::new());
         apply(stored, &r, &mut session);
@@ -907,6 +989,87 @@ mod tests {
         load_into(pool, &r, &mut session).await;
         assert!(session.loaded);
         (r, session)
+    }
+
+    #[tokio::test]
+    #[ignore = "needs TEST_DATABASE_URL"]
+    async fn incidents_survive_a_restart_and_close_there() {
+        use sutra_core::anomaly::Event;
+        use sutra_types::{AnomalyKind, IncidentStatus, IncidentSummary, Severity};
+        let pool = fresh("incidents").await;
+        let (first, mut session) = started(&pool).await;
+        let mut drain = Drain::new("x", DrainConfig::default());
+        let report = |r: &Registry, d: &mut Drain, service: &str, at: i64| {
+            let t = chrono::DateTime::from_timestamp(1_796_000_000 + at, 0).unwrap();
+            let record = generic_record(d, service, "h", t, "a\0b 1");
+            let event = Event {
+                kind: AnomalyKind::Spike,
+                score: 5.0,
+                count: 12,
+                baseline: 1.0,
+            };
+            r.incidents.report(&record, &[event], t).unwrap()
+        };
+        let done = report(&first, &mut drain, "web", 0);
+        let t = |s: i64| chrono::DateTime::from_timestamp(1_796_000_000 + s, 0).unwrap();
+        first.incidents.tick(t(40));
+        let open = report(&first, &mut drain, "ssh", 50);
+        save(&pool, &first, &mut session, false, WRITE_WAIT)
+            .await
+            .unwrap();
+        // The summary comes after the first write.
+        let summary = IncidentSummary {
+            title: "T".into(),
+            severity: Severity::Error,
+            what_happened: "x".into(),
+            likely_cause: String::new(),
+            affected: String::new(),
+            recommended_actions: vec![],
+        };
+        first.incidents.set_summary(&done, summary.clone());
+        save(&pool, &first, &mut session, false, WRITE_WAIT)
+            .await
+            .unwrap();
+
+        let (second, mut session) = started(&pool).await;
+        let all = second.incidents.list();
+        assert_eq!(all.len(), 2);
+        assert_eq!((&all[0].id, all[0].status), (&open, IncidentStatus::Closed));
+        assert_eq!((&all[1].id, &all[1].summary), (&done, &Some(summary)));
+        assert_eq!(all[1].facts[0].count, 12);
+        assert_eq!(all[1].ended, Some(t(0)));
+        // Closed for good, in the table too.
+        save(&pool, &second, &mut session, false, WRITE_WAIT)
+            .await
+            .unwrap();
+        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM incidents WHERE status = 'open'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(n, 0);
+        // A write that fails gives them back.
+        report(&second, &mut drain, "web", 500);
+        sqlx::query("ALTER TABLE incidents RENAME TO gone")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(
+            save(&pool, &second, &mut session, false, WRITE_WAIT)
+                .await
+                .is_err()
+        );
+        sqlx::query("ALTER TABLE gone RENAME TO incidents")
+            .execute(&pool)
+            .await
+            .unwrap();
+        save(&pool, &second, &mut session, false, WRITE_WAIT)
+            .await
+            .unwrap();
+        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM incidents")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(n, 3);
     }
 
     #[tokio::test]
@@ -1028,6 +1191,7 @@ mod tests {
                 xid,
                 committing: true,
                 batch: r.take_dirty(),
+                incidents: Vec::new(),
             });
             observe(&r, "port 3 open", Utc::now());
             save(&pool, &r, &mut s, true, LIMIT).await.unwrap();

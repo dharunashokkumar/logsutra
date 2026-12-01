@@ -7,12 +7,12 @@ use sutra_types::Incident;
 use super::{Error, fixture};
 use crate::state::App;
 
-/// Real ones arrive with D10.
+/// Newest first.
 async fn all(app: &App) -> Result<Vec<Incident>, Error> {
     if app.config.fixture_routes {
         return fixture(app, "incidents").await;
     }
-    Ok(Vec::new())
+    Ok(app.registry.incidents.list())
 }
 
 pub async fn list(State(app): State<App>) -> Result<Json<Vec<Incident>>, Error> {

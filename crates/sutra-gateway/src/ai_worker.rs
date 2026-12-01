@@ -496,6 +496,9 @@ pub mod testing {
         pub names: Mutex<VecDeque<Names>>,
         pub asked: Mutex<Vec<AskRequest>>,
         pub ask_error: Mutex<Option<AiError>>,
+        pub incidents: Mutex<Vec<IncidentContext>>,
+        /// Taken in order; empty answers that the quota is gone.
+        pub summaries: Mutex<VecDeque<Result<IncidentSummary, AiError>>>,
     }
 
     #[derive(Default)]
@@ -552,8 +555,13 @@ pub mod testing {
 
     #[async_trait]
     impl IncidentSummarizer for FakeAi {
-        async fn summarize(&self, _: IncidentContext) -> Result<IncidentSummary, AiError> {
-            Err(AiError::Quota)
+        async fn summarize(&self, ctx: IncidentContext) -> Result<IncidentSummary, AiError> {
+            self.script.incidents.lock().unwrap().push(ctx);
+            if self.hang {
+                std::future::pending::<()>().await;
+            }
+            let answer = self.script.summaries.lock().unwrap().pop_front();
+            answer.unwrap_or(Err(AiError::Quota))
         }
     }
 

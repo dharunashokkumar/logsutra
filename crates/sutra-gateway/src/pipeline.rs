@@ -13,13 +13,16 @@ use std::{
 
 use chrono::{DateTime, Utc};
 use sutra_core::{
+    anomaly::{Detector, WARM_UP_SECS},
     clean::Dedupe,
     detect::{SAMPLE_SIZE, detect},
     drain::Match,
     format::{Format, Header, Located},
     record::{Draft, generic_spec},
 };
-use sutra_types::{FormatOrigin, LiveEvent, Record, Severity, SourceState, SourceStatus};
+use sutra_types::{
+    Anomaly, AnomalyKind, FormatOrigin, LiveEvent, Record, Severity, SourceState, SourceStatus,
+};
 use tokio::{
     sync::{
         mpsc::{self, Receiver, Sender},
@@ -82,6 +85,8 @@ pub struct Limits {
     /// Bytes held in all queues together.
     pub bytes: usize,
     pub detect_age: Duration,
+    /// Without anomalies after a source or format appears.
+    pub warm_up_secs: i64,
 }
 
 impl Default for Limits {
@@ -91,6 +96,7 @@ impl Default for Limits {
             sources: 256,
             bytes: 128 * 1024 * 1024,
             detect_age: Duration::from_secs(2),
+            warm_up_secs: WARM_UP_SECS,
         }
     }
 }
@@ -335,10 +341,12 @@ struct Source {
     published: Instant,
     dirty: bool,
     dedupe: Dedupe,
+    detector: Detector,
 }
 
 impl Source {
     fn new(app: App, service: String, host: String) -> Self {
+        let warm_up_secs = app.pipeline.limits.warm_up_secs;
         Self {
             app,
             service,
@@ -358,6 +366,7 @@ impl Source {
             published: Instant::now(),
             dirty: false,
             dedupe: Dedupe::new(DEDUPE_WINDOW, MAX_DEDUPE),
+            detector: Detector::new(warm_up_secs),
         }
     }
 
@@ -452,7 +461,7 @@ impl Source {
             self.poll_learning();
         }
         let now = Utc::now();
-        let parsed = match line.text.len() <= MAX_PARSED_LINE {
+        let mut parsed = match line.text.len() <= MAX_PARSED_LINE {
             // A bug that one line triggers must not take the source down with it.
             true => catch_unwind(AssertUnwindSafe(|| self.parse(&line.text, now)))
                 .inspect_err(|_| tracing::error!("parsing panicked, line forwarded raw"))
@@ -461,6 +470,16 @@ impl Source {
         };
         let format = parsed.as_ref().and_then(|p| p.format.clone());
         self.count(&line.text, format, now);
+        if let Some(p) = &mut parsed {
+            let events = self.detector.observe(&p.record, p.m.is_new, now);
+            if let Some(first) = events.first() {
+                p.record.anomaly = Some(Anomaly {
+                    kind: first.kind,
+                    score: first.score,
+                    incident_id: self.app.registry.incidents.report(&p.record, &events, now),
+                });
+            }
+        }
         self.output(line, parsed)
     }
 
@@ -535,6 +554,14 @@ impl Source {
             metadata.insert("template_id".into(), m.template_id);
             metadata.insert("template_version".into(), m.template_version.to_string());
             metadata.extend(params_metadata(&record.params));
+            if let Some(anomaly) = &record.anomaly {
+                let kind = match anomaly.kind {
+                    AnomalyKind::NewTemplate => "new_template",
+                    AnomalyKind::Spike => "spike",
+                    AnomalyKind::ErrorBurst => "error_burst",
+                };
+                metadata.insert("anomaly".into(), kind.into());
+            }
             let seen = self.dedupe.observe(&record, Instant::now().into_std());
             let raw = record.raw.clone();
             if seen > 1 {
@@ -1071,6 +1098,52 @@ mod tests {
         // Loki's line still parses, so `/logs` can show its fields.
         let f = b.app.registry.format("apache_access").unwrap();
         assert!(f.format.is_match(&out[1].text));
+    }
+
+    #[tokio::test]
+    async fn a_flood_is_marked_everywhere_and_becomes_one_incident() {
+        let mut b = Bench::new(Limits {
+            warm_up_secs: 0,
+            ..Limits::default()
+        });
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../formats");
+        for known in Registry::load(dir.as_ref()).unwrap().formats() {
+            b.app
+                .registry
+                .add_format(known.info.clone(), known.format.clone());
+        }
+        let spray = (0..40).map(|i| {
+            let text = format!(
+                "Dec  5 10:15:02 ssh-01 sshd[{i}]: Failed password for root from 203.0.113.9 port {i} ssh2"
+            );
+            line("ssh", &text)
+        });
+        let out = b.push(spray.collect()).await;
+        let marks: Vec<_> = out
+            .iter()
+            .filter_map(|l| l.metadata.get("anomaly"))
+            .collect();
+        // Less if a 10 s window ends while the test runs.
+        assert!(marks.len() > 10, "{}", marks.len());
+        assert_eq!(marks[0], "new_template");
+        assert_eq!(marks.last().unwrap().as_str(), "spike");
+        let list = b.app.registry.incidents.list();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].source, "ssh");
+        assert_eq!(b.app.registry.overview().incidents_open, 1);
+        assert!(
+            !serde_json::to_string(&list)
+                .unwrap()
+                .contains("203.0.113.9")
+        );
+        let mut ids = Vec::new();
+        while let Ok(event) = b.live.try_recv() {
+            if let LiveEvent::Record(r) = &*event {
+                ids.extend(r.anomaly.clone().and_then(|a| a.incident_id));
+            }
+        }
+        ids.dedup();
+        assert_eq!(ids, [list[0].id.clone()]);
     }
 
     #[tokio::test]
