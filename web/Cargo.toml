@@ -13,6 +13,11 @@ futures.workspace = true
 gloo-net = { version = "0.8", features = ["http", "json", "websocket"] }
 leptos = { version = "0.8", features = ["csr"] }
 leptos_router = "0.8"
+# Highlights the groups of a format's regex in its sample lines (Sources page). The same syntax
+# as the gateway's `regex` and linear time too, but without the Unicode tables: #18 allows a
+# regex engine in the browser only while the wasm grows by less than 500 KB, and full `regex`
+# adds 1.3 MB.
+regex-lite = "0.1"
 serde.workspace = true
 serde_json.workspace = true
 web-sys = { version = "0.3", features = ["Location", "Window"] }

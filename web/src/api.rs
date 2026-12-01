@@ -147,6 +147,24 @@ pub async fn logs(query: LogQuery) -> Result<Vec<Record>, String> {
     get(&format!("/logs{}", log_query(&query))).await
 }
 
+/// True when Grafana answers under `/grafana/`, which it does only behind Caddy (`make up`).
+/// Under `trunk serve` that path returns the app's own HTML, which is not Grafana's JSON.
+pub async fn grafana_up() -> bool {
+    let check = async {
+        let res = Request::get("/grafana/api/health")
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        if !res.ok() {
+            return Err(format!("HTTP {}", res.status()));
+        }
+        res.json::<serde_json::Value>()
+            .await
+            .map_err(|e| e.to_string())
+    };
+    matches!(with_timeout(check).await, Ok(v) if v.get("database").is_some())
+}
+
 /// `POST` with a JSON body and the same timeout as `get`.
 pub async fn post<B: serde::Serialize, T: DeserializeOwned>(
     path: &str,
