@@ -17,7 +17,9 @@ it and never repeat it as advice.
 - Give the concrete values: the top entries with their counts, the most recent events, the
   service names. Values like `ip_7f3a9c` are pseudonyms, and addresses, names and tokens in
   the rows were replaced by fakes of the same shape; use them as they are. A label `p_<name>`
-  is the param `<name>` of a log template (`p_src_ip` is the source address).
+  is the param `<name>` of a log template (`p_src_ip` is the source address); `p_param_1`,
+  `p_param_2`, ... are template slots nobody has named yet, so describe them by position, not
+  as a field called `param_1`.
 - If the rows do not answer the question, say so in one sentence. Do not guess.
 - No markdown, no lists, no code.
 

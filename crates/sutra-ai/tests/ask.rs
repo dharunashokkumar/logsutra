@@ -220,6 +220,21 @@ async fn raw_values_in_rows_never_reach_the_llm() {
 }
 
 #[tokio::test]
+async fn a_value_cut_at_the_line_limit_is_masked_whole() {
+    // The address starts 4 characters before the 500-character cut, so cutting first would
+    // leave "203." for the masker, which it cannot recognize as an address.
+    let line = format!("{} 203.0.113.77 port 22", "x".repeat(495));
+    let raw = json!([{"ts": "2026-12-05T10:15:02Z", "line": line, "labels": {}}]);
+    let (a, f) = asker(vec![query(GOOD), answer("ok")]).await;
+    a.ask(request("q"), &Exec::with(vec![Ok(raw)]))
+        .await
+        .unwrap();
+    let second = prompt(&f, 1);
+    assert!(!second.contains("x 203."), "{second}");
+    assert!(second.contains("..."));
+}
+
+#[tokio::test]
 async fn a_slow_summary_still_returns_the_rows() {
     let (base, f) = fake(vec![query(GOOD), Reply::Hang], Reply::Hang).await;
     let mut cfg = config(&base, &["m1"]);
@@ -400,25 +415,46 @@ const PLAIN_KEYS: [&str; 6] = [
     "template_version",
 ];
 
-/// Every name used in `by (...)`, `without (...)` or a `| name <op>` label filter.
+/// Every name used in `by (...)`, `without (...)`, or compared with an operator anywhere (a
+/// selector matcher, or any filter of a `| a="x" and b>1, c!="y"` chain).
 fn fields_used(text: &str) -> Vec<String> {
     let grouped = regex::Regex::new(r"\b(?:by|without)\s*\(([^)]*)\)").unwrap();
-    let filtered =
-        regex::Regex::new(r"\|\s*([a-z_][a-z0-9_]*)\s*(?:=|!=|>=|<=|>|<|=~|!~)").unwrap();
+    // A name, an operator, then a value: a quoted string (maybe JSON-escaped), a number or a
+    // backtick string. `|=` and `|~` have no name before them, so line filters do not count,
+    // and a placeholder such as `p_<name>` in prose is not a comparison.
+    let compared = regex::Regex::new(
+        r#"(?:^|[^<\w])([A-Za-z_][A-Za-z0-9_]*)\s*(?:=~|!~|!=|>=|<=|==|=|>|<)\s*(?:\\?"|`|-?\d)"#,
+    )
+    .unwrap();
     let mut names = Vec::new();
     for c in grouped.captures_iter(text) {
         names.extend(c[1].split(',').map(|s| s.trim().to_string()));
     }
-    for c in filtered.captures_iter(text) {
+    for c in compared.captures_iter(text) {
         names.push(c[1].to_string());
     }
-    // Prose such as "with `by (...)`" is not a field.
-    names.retain(|n| {
-        n.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
-            && n.bytes()
-                .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_'))
-    });
+    // Prose such as "with `by (...)`" is not a name; anything shaped like a label name is.
+    let label = regex::Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*$").unwrap();
+    names.retain(|n| label.is_match(n));
     names
+}
+
+/// The LogQL in a prompt: every `"logql": "..."` value of the examples, and inline code spans
+/// that look like a query. Sample log lines (`|AZ=201.7|`) are left out.
+fn logql_in_prompt(md: &str) -> String {
+    let values = regex::Regex::new(r#""logql":\s*"((?:[^"\\]|\\.)*)""#).unwrap();
+    let spans = regex::Regex::new(r"`([^`\n]+)`").unwrap();
+    let mut out: Vec<String> = values
+        .captures_iter(md)
+        .map(|c| c[1].replace("\\\"", "\""))
+        .collect();
+    out.extend(
+        spans
+            .captures_iter(md)
+            .map(|c| c[1].to_string())
+            .filter(|s| s.contains('{') || s.contains("by (") || s.starts_with('|')),
+    );
+    out.join("\n")
 }
 
 #[test]
@@ -428,9 +464,13 @@ fn no_prompt_or_fixture_uses_a_param_name_without_p() {
         .iter()
         .map(|f| {
             let path = root.join("src/prompts").join(f);
-            (f.to_string(), std::fs::read_to_string(path).unwrap())
+            let md = std::fs::read_to_string(path).unwrap();
+            (f.to_string(), logql_in_prompt(&md))
         })
         .collect();
+    // The extraction finds the examples' queries.
+    assert!(texts[0].1.contains("sum by (p_src_ip)"), "{}", texts[0].1);
+    assert!(texts[1].1.contains("sum by (p_src_ip)"), "{}", texts[1].1);
     for entry in std::fs::read_dir(fixtures()).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().to_string();
@@ -463,11 +503,12 @@ fn no_prompt_or_fixture_uses_a_param_name_without_p() {
             );
         }
     }
-    // The checker itself catches the old mistakes.
+    // The checker itself catches the old mistakes, also later in a filter chain.
     assert_eq!(
-        fields_used("sum by (src_ip) (x) | status >= 500"),
-        ["src_ip", "status"]
+        fields_used(r#"sum by (src_ip, SrcIP) (x) | status >= 500 and user="root", port!="22""#),
+        ["src_ip", "SrcIP", "status", "user", "port"]
     );
+    assert!(fields_used(r#"{a="b"} |= "x=1" |~ "y""#).contains(&"a".to_string()));
 }
 
 #[test]

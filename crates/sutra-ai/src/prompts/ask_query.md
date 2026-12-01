@@ -26,8 +26,10 @@ it. Only ever write a read query.
   A template with `param_names: ["user", "src_ip", "port"]` stores `p_user`, `p_src_ip` and
   `p_port`. A param without a name is stored as `p_param_1`, `p_param_2`, ... Never group or
   filter on a param name without `p_`: Loki has no such field and returns one row without labels.
-- Nothing else. Fields of the log header (a station id, a thread, a status code that is not a
-  named param) are only in the line text: use a line filter (`|=`, `|~`) for those.
+- Bookkeeping metadata (`template_version`, `dedup_count`, `anomaly`, ...) is there too but
+  rarely useful for a question. Fields of the log header (a station id, a thread, a status
+  code that is not a named param) are not stored at all: they are only in the line text, so
+  use a line filter (`|=`, `|~`) for those.
 - Template ids differ from one install to the next. Use a `template_id` only when it appears
   in `templates`; otherwise filter on the template's fixed words with `|=`.
 

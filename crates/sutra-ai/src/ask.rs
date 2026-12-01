@@ -70,11 +70,12 @@ impl LlmLogAsker {
         self
     }
 
-    /// A row as it may be shown to the LLM: long lines cut, the line and every string label
-    /// value masked.
+    /// A row as it may be shown to the LLM: the line and every string label value masked,
+    /// then long lines cut. Masking first means the masker sees every value whole, so no
+    /// fragment of one cut at the limit can slip through.
     fn for_prompt(&self, row: &Value) -> Value {
         let mask = |s: &str| mask_for_llm(&self.mask_secret, s);
-        let mut row = shorten(row);
+        let mut row = row.clone();
         if let Some(Value::String(line)) = row.get_mut("line") {
             *line = mask(line);
         }
@@ -88,7 +89,7 @@ impl LlmLogAsker {
                 .collect();
             *labels = masked;
         }
-        row
+        shorten(&row)
     }
 }
 

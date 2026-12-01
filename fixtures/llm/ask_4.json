@@ -2,9 +2,9 @@
   "logql": "{service=\"demo-groundstation\"} |~ \"EVT=(CRC_ERROR|SNR_LOW|ANTENNA_FAULT|DOWNLINK_TIMEOUT)\"",
   "explanation": "Ground-station lines from the last 15 minutes whose event is an error (CRC_ERROR, SNR_LOW, ANTENNA_FAULT or DOWNLINK_TIMEOUT).",
   "rows": [
-    { "ts": "2026-12-05T10:14:51Z", "line": "GS-07|2026-12-05 10:14:51.204|SAT=CARTO-3|AZ=131.9|EL=47.3|SNR=4.1dB|EVT=SNR_LOW|OP=op_3fa91c", "labels": { "service": "demo-groundstation", "host": "gs-sim-01" } },
-    { "ts": "2026-12-05T10:12:08Z", "line": "GS-07|2026-12-05 10:12:08.877|SAT=CARTO-3|AZ=127.2|EL=46.0|SNR=11.7dB|EVT=CRC_ERROR|OP=op_3fa91c", "labels": { "service": "demo-groundstation", "host": "gs-sim-01" } },
-    { "ts": "2026-12-05T10:06:33Z", "line": "GS-02|2026-12-05 10:06:33.015|SAT=RISAT-2B|AZ=198.4|EL=17.9|SNR=9.2dB|EVT=DOWNLINK_TIMEOUT|OP=op_8c20d4", "labels": { "service": "demo-groundstation", "host": "gs-sim-01" } }
+    { "ts": "2026-12-05T10:14:51Z", "line": "GS-07|2026-12-05 10:14:51.204|SAT=CARTO-3|AZ=131.9|EL=47.3|SNR=4.1dB|EVT=SNR_LOW|OP=op_3fa91c", "labels": { "service": "demo-groundstation", "host": "groundstation-01" } },
+    { "ts": "2026-12-05T10:12:08Z", "line": "GS-07|2026-12-05 10:12:08.877|SAT=CARTO-3|AZ=127.2|EL=46.0|SNR=11.7dB|EVT=CRC_ERROR|OP=op_3fa91c", "labels": { "service": "demo-groundstation", "host": "groundstation-01" } },
+    { "ts": "2026-12-05T10:06:33Z", "line": "GS-02|2026-12-05 10:06:33.015|SAT=RISAT-2B|AZ=198.4|EL=17.9|SNR=9.2dB|EVT=DOWNLINK_TIMEOUT|OP=op_8c20d4", "labels": { "service": "demo-groundstation", "host": "groundstation-01" } }
   ],
   "answer": "Three error events in the last 15 minutes. GS-07 had a CRC_ERROR at 10:12:08 and then SNR_LOW at 10:14:51 while tracking CARTO-3; GS-02 had a DOWNLINK_TIMEOUT on RISAT-2B at 10:06:33.",
   "cached": false
