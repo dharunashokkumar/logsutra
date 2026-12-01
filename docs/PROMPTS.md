@@ -56,8 +56,12 @@ source's first 20 lines.
   - the regex is at most 2,000 characters, compiles with a 1 MB size limit, and has no lookaround or backreference (a clear message for each)
   - it starts with `^` and ends with `$`, with no `|` outside a group
   - the `content`, `ts` and severity groups exist, plus at least one group besides `content`
-  - it is not a catch-all: a regex that matches `""`, `"x"` and `"hello world"` is rejected,
-    because the gateway tries learned formats on every new source
+  - it is not too general, because the gateway tries learned formats on every new source: it
+    is run on made-up lines of eight other formats (sshd/syslog, Apache access, Apache error,
+    Hadoop, ZooKeeper, ground station, JSON, plain prose including `""`, `"x"` and
+    `"hello world"`) and rejected if it matches lines of two or more of them. A family is
+    skipped when at least half of the samples have its shape, so a correct spec for an
+    sshd-like or Hadoop-like source still passes. The error names the formats it matched
   - the `id` is 1 to 48 characters of `[a-z0-9_]` (it becomes a file name)
   - names are unique snake_case
   - every sensitive name is a group of the regex or a `name=` key in the content, because

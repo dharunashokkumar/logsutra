@@ -189,11 +189,7 @@ pub fn validate(value: &Value, samples: &[String]) -> Result<(FormatSpec, f64), 
             p.content_field
         ));
     }
-    if PROBES.iter().all(|line| regex.is_match(line)) {
-        return Err(
-            "line_regex matches almost any line; describe the fixed parts of this format".into(),
-        );
-    }
+    check_not_general(&regex, samples)?;
 
     let mut names = BTreeSet::new();
     for f in &p.fields {
@@ -297,9 +293,120 @@ pub fn validate(value: &Value, samples: &[String]) -> Result<(FormatSpec, f64), 
     Ok((format.spec, rate))
 }
 
-/// Lines of no format at all. A regex that matches every one of them would take over every
-/// unseen source the gateway tries it on.
-const PROBES: [&str; 3] = ["", "x", "hello world"];
+/// Made-up lines of formats other than the one being learned. The gateway tries every learned
+/// format on every new source, so a regex that also matches these would take over the sources
+/// that come after it.
+struct Probe {
+    name: &'static str,
+    /// A loose test for "the samples are this kind of line". When most samples pass it, the
+    /// family is skipped: a correct spec for such a source matches its lines by design.
+    /// `None` means never skipped.
+    shape: Option<&'static str>,
+    lines: &'static [&'static str],
+}
+
+const PROBES: &[Probe] = &[
+    Probe {
+        name: "sshd/syslog",
+        shape: Some(r"^[A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2} \S+ \S+: "),
+        lines: &[
+            "Dec 10 06:55:46 web-1 sshd[24200]: Invalid user admin from 10.0.0.9",
+            "Dec  5 10:15:02 web-1 sshd[811]: Accepted password for alice from 10.0.0.9 port 52114 ssh2",
+        ],
+    },
+    Probe {
+        name: "Apache access",
+        shape: Some(r#"^\S+ \S+ \S+ \[[^\]]+\] ""#),
+        lines: &[
+            r#"10.0.0.9 - - [05/Dec/2026:10:15:02 +0000] "GET /index.html HTTP/1.1" 200 512 "-" "curl/8.5.0""#,
+        ],
+    },
+    Probe {
+        name: "Apache error",
+        shape: Some(r"^\[[^\]]+\] \[[a-z]+\] "),
+        lines: &["[Sat Dec 05 10:15:02 2026] [error] mod_jk child workerEnv in error state 6"],
+    },
+    Probe {
+        name: "Hadoop",
+        shape: Some(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} [A-Z]+ \["),
+        lines: &[
+            "2026-12-05 10:15:02,123 INFO [main] org.apache.hadoop.mapreduce.v2.app.MRAppMaster: Created MRAppMaster for application appattempt_1_0001",
+        ],
+    },
+    Probe {
+        name: "ZooKeeper",
+        shape: Some(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} - [A-Z]+ "),
+        lines: &[
+            "2026-12-05 10:15:02,123 - INFO  [QuorumPeer[myid=1]/0:0:0:0:0:0:0:0:2181:FastLeaderElection@774] - Notification time out: 3200",
+        ],
+    },
+    Probe {
+        name: "ground station",
+        shape: Some(r"^[^|\s]+\|[^|]+\|"),
+        lines: &[
+            "GS-07|2026-12-05 10:15:02.123|SAT=CARTO-3|AZ=123.4|EL=45.1|SNR=12.3dB|EVT=LOCK_ACQUIRED|OP=op_3fa91c",
+        ],
+    },
+    Probe {
+        name: "JSON",
+        shape: Some(r"^\s*\{"),
+        lines: &[
+            r#"{"ts":"2026-12-05T10:15:02Z","level":"info","msg":"request done","status":200}"#,
+        ],
+    },
+    Probe {
+        name: "plain prose",
+        shape: None,
+        lines: &[
+            "",
+            "x",
+            "hello world",
+            "The nightly backup finished without errors.",
+        ],
+    },
+];
+
+/// A regex may match lines of at most this many other formats. One is allowed so a loose but
+/// honest header (two words, then the content) is not rejected for one look-alike.
+const MAX_OTHER_FORMATS: usize = 1;
+
+/// Rejects a regex that also matches lines of unrelated formats, with a message the model can
+/// act on in the retry.
+fn check_not_general(regex: &Regex, samples: &[String]) -> Result<(), String> {
+    let mut hits: Vec<(&str, &str)> = Vec::new();
+    for probe in PROBES {
+        if probe.shape.is_some_and(|s| like_samples(s, samples)) {
+            continue;
+        }
+        if let Some(line) = probe.lines.iter().find(|l| regex.is_match(l)) {
+            hits.push((probe.name, line));
+        }
+    }
+    if hits.len() <= MAX_OTHER_FORMATS {
+        return Ok(());
+    }
+    let names: Vec<&str> = hits.iter().map(|(name, _)| *name).collect();
+    let examples: Vec<String> = hits
+        .iter()
+        .take(2)
+        .map(|(_, line)| format!("{:?}", cut(line, 60)))
+        .collect();
+    Err(format!(
+        "line_regex is too general: it also matches lines of {} unrelated formats ({}), for \
+         example {}. Spell out the fixed parts of this format (literal words, separators, \
+         field shapes such as \\d{{4}}-\\d{{2}}) so it matches only lines like the samples",
+        hits.len(),
+        names.join(", "),
+        examples.join(" and ")
+    ))
+}
+
+/// True when at least half of the samples have this family's shape.
+fn like_samples(shape: &str, samples: &[String]) -> bool {
+    let shape = Regex::new(shape).expect("probe shapes compile");
+    let n = samples.iter().filter(|s| shape.is_match(s)).count();
+    !samples.is_empty() && n * 2 >= samples.len()
+}
 
 fn check_regex(pattern: &str) -> Result<Regex, String> {
     if pattern.len() > MAX_PATTERN {
@@ -541,6 +648,76 @@ mod tests {
         v["ts_format"] = Value::Null;
         v["ts_field"] = Value::Null;
         assert!(validate(&v, &samples()).unwrap_err().contains("besides"));
+    }
+
+    /// A spec with only `line_regex` set and no timestamp, checked against `samples`.
+    fn bare(regex: &str, samples: &[String]) -> Result<(FormatSpec, f64), String> {
+        let v = json!({
+            "id": "x", "line_regex": regex, "ts_format": null, "ts_field": null,
+            "content_field": "content", "fields": [], "sensitive_params": []
+        });
+        validate(&v, samples)
+    }
+
+    fn lines(l: &[&str]) -> Vec<String> {
+        l.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn regexes_that_match_other_formats_are_rejected() {
+        let cases = [
+            // From #62: each needs one character or one space, so the old probes passed them.
+            r"^(?P<a>\S+) (?P<content>.*)$",
+            r"^(?P<kind>.+)(?P<content>.*)$",
+            r"^(?P<a>.{3})(?P<content>.*)$",
+            // The same mistake written other ways.
+            r"^(?P<a>\S+)\s+(?P<b>\S+)\s+(?P<content>.*)$",
+            r"^(?P<a>[^ ]*) ?(?P<content>.*)$",
+            r"^(?P<a>\w*)\W(?P<content>.*)$",
+            r"^(?P<a>.)(?P<content>.+)$",
+        ];
+        // Samples of the pump format, so no probe family is skipped.
+        for p in cases {
+            let e = bare(p, &samples()).unwrap_err();
+            assert!(e.contains("too general"), "{p}: {e}");
+        }
+        // The message names the formats it matched, for the retry prompt.
+        let e = bare(cases[0], &samples()).unwrap_err();
+        assert!(e.contains("sshd") && e.contains("Hadoop"), "{e}");
+    }
+
+    #[test]
+    fn specs_for_formats_like_a_probe_still_pass() {
+        let hadoop = lines(&[
+            "2026-12-05 10:15:02,123 INFO [main] org.apache.hadoop.mapreduce.v2.app.MRAppMaster: Created MRAppMaster",
+            "2026-12-05 10:15:03,410 WARN [RMCommunicator Allocator] org.apache.hadoop.ipc.Client: Retrying connect to server",
+        ]);
+        let hadoop_re = r"^(?P<ts>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}) (?P<level>[A-Z]+) \[(?P<thread>[^\]]+)\] (?P<logger>\S+): (?P<content>.*)$";
+        assert!(bare(hadoop_re, &hadoop).is_ok());
+
+        let sshd = lines(&[
+            "Dec 10 06:55:46 web-1 sshd[24200]: Invalid user admin from 10.0.0.9",
+            "Dec 10 06:55:48 web-1 sshd[24202]: Failed password for root from 10.0.0.9 port 4122 ssh2",
+        ]);
+        let sshd_re = r"^(?P<ts>[A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2}) (?P<host>\S+) (?P<proc>\w+)\[(?P<pid>\d+)\]: (?P<content>.*)$";
+        assert!(bare(sshd_re, &sshd).is_ok());
+        // A loose header that only looks like one other format is still fine.
+        let loose = r"^(?P<ts>\d{4}-\d{2}-\d{2} \S+) (?P<level>[A-Z]+) (?P<content>.*)$";
+        assert!(bare(loose, &hadoop).is_ok());
+    }
+
+    #[test]
+    fn a_family_is_skipped_only_when_most_samples_have_its_shape() {
+        let shape = r"^\d{4}-";
+        assert!(like_samples(shape, &lines(&["2026-x", "2026-y", "z"])));
+        assert!(!like_samples(shape, &lines(&["2026-x", "y", "z"])));
+        assert!(!like_samples(shape, &[]));
+        // Every shape compiles.
+        for probe in PROBES {
+            if let Some(s) = probe.shape {
+                Regex::new(s).unwrap();
+            }
+        }
     }
 
     #[test]
