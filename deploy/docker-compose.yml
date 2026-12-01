@@ -28,6 +28,7 @@ services:
       SUTRA_LLM_API_KEY: ${SUTRA_LLM_API_KEY:-}
       SUTRA_LLM_MODELS: ${SUTRA_LLM_MODELS:-}
       SUTRA_PSEUDONYM_SECRET: ${SUTRA_PSEUDONYM_SECRET:-change-me}
+      SUTRA_CLEAN: ${SUTRA_CLEAN:-pseudonymize}
     depends_on:
       postgres: { condition: service_healthy }
       loki: { condition: service_started }

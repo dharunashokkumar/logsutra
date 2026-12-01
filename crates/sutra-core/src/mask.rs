@@ -1,7 +1,7 @@
 //! Masking before Drain (issue #1, section 7.3). Runs on the content only: the header, with its
 //! timestamp, is already gone.
 
-use std::{net::Ipv6Addr, sync::LazyLock};
+use std::{net::Ipv6Addr, ops::Range, sync::LazyLock};
 
 use regex::Regex;
 
@@ -28,6 +28,10 @@ pub struct Token {
     pub original: String,
     /// The text behind each `<*>` in `shape`, in order.
     pub slots: Vec<String>,
+    /// Where `original` stands in the content.
+    pub at: Range<usize>,
+    /// Where each of `slots` stands in the content.
+    pub slots_at: Vec<Range<usize>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -112,7 +116,13 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
 });
 
 pub fn mask(content: &str) -> Vec<Token> {
-    let spans = find_spans(content);
+    mask_with(content, &[])
+}
+
+/// `slots` are ranges that are params whatever they look like: tokens left by cleaning, which
+/// differ from line to line.
+pub(crate) fn mask_with(content: &str, slots: &[Range<usize>]) -> Vec<Token> {
+    let spans = find_spans(content, slots);
     let mut tokens = Vec::new();
     let mut start = None;
     let mut inside = spans.iter().peekable();
@@ -142,11 +152,13 @@ fn token(content: &str, start: usize, end: usize, spans: &[Span]) -> Token {
             shape: SLOT.to_owned(),
             original: original.to_owned(),
             slots: vec![original.to_owned()],
+            at: start..end,
+            slots_at: std::iter::once(start..end).collect(),
         };
     }
     let mut masked = String::with_capacity(original.len());
     let mut shape = String::with_capacity(original.len());
-    let mut slots = Vec::new();
+    let (mut slots, mut slots_at) = (Vec::new(), Vec::new());
     let mut at = start;
     let first = spans.partition_point(|s| s.start < start);
     for span in spans[first..].iter().take_while(|s| s.end <= end) {
@@ -156,6 +168,7 @@ fn token(content: &str, start: usize, end: usize, spans: &[Span]) -> Token {
         shape.push_str(literal);
         shape.push_str(SLOT);
         slots.push(content[span.start..span.end].to_owned());
+        slots_at.push(span.start..span.end);
         at = span.end;
     }
     masked.push_str(&content[at..end]);
@@ -165,12 +178,21 @@ fn token(content: &str, start: usize, end: usize, spans: &[Span]) -> Token {
         shape,
         original: original.to_owned(),
         slots,
+        at: start..end,
+        slots_at,
     }
 }
 
 /// Non-overlapping spans in line order.
-fn find_spans(content: &str) -> Vec<Span> {
-    let mut spans: Vec<Span> = Vec::new();
+fn find_spans(content: &str, slots: &[Range<usize>]) -> Vec<Span> {
+    let cleaned = slots.iter().filter(|at| !at.is_empty());
+    let mut spans: Vec<Span> = cleaned
+        .map(|at| Span {
+            start: at.start,
+            end: at.end,
+            tag: SLOT,
+        })
+        .collect();
     for rule in RULES.iter() {
         if !content.bytes().any(rule.needs) {
             continue;

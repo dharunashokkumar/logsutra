@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use sqlx::PgPool;
 use sutra_ai::Ai;
+use sutra_core::clean::Cleaner;
 use sutra_types::{LiveEvent, LlmMode};
 use tokio::sync::{broadcast, mpsc::Sender, watch};
 
@@ -14,6 +15,7 @@ pub struct State {
     pub http: reqwest::Client,
     /// Lines ready for Loki.
     pub loki: Sender<Line>,
+    pub cleaner: Cleaner,
     pub ai: Box<dyn Ai>,
     pub llm_mode: LlmMode,
     /// Formats, sources, templates and counters. The only source for REST answers; Postgres

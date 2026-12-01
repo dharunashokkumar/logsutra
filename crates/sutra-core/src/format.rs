@@ -4,6 +4,7 @@ use std::{
     collections::{BTreeMap, btree_map::Entry},
     fmt::Write,
     fs,
+    ops::Range,
     path::{Path, PathBuf},
 };
 
@@ -58,6 +59,17 @@ pub struct Header {
     /// Named groups except timestamp and content.
     pub fields: BTreeMap<String, String>,
     pub content: String,
+}
+
+/// Where the parts of a header stand in the line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Located {
+    pub content: Range<usize>,
+    /// Only if it was read as a time.
+    pub ts: Option<Range<usize>>,
+    pub fields: Vec<(String, Range<usize>)>,
+    /// The group holding the timestamp text, read or not.
+    pub ts_raw: Option<Range<usize>>,
 }
 
 /// Every `*.json` spec in `dir`, sorted by id. Any invalid file fails the load.
@@ -123,29 +135,43 @@ impl Format {
 
     /// `None` when the line does not match this format.
     pub fn parse(&self, line: &str, received: DateTime<Utc>) -> Option<Header> {
+        self.locate(line, received).map(|(header, _)| header)
+    }
+
+    /// The header and where it stands in `line`.
+    pub fn locate(&self, line: &str, received: DateTime<Utc>) -> Option<(Header, Located)> {
         let caps = self.regex.captures(trim_eol(line))?;
+        let range = |name: &str| caps.name(name).map(|m| m.range());
         let group = |name: &str| caps.name(name).map(|m| m.as_str());
         let is = |field: &Option<String>, name: &str| field.as_deref() == Some(name);
         let ts_raw = self.spec.ts_field.as_deref().and_then(group);
         let severity = self.spec.severity_field.as_deref().and_then(group);
-        let fields = self
-            .regex
-            .capture_names()
-            .flatten()
-            .filter(|n| *n != self.spec.content_field && !is(&self.spec.ts_field, n))
-            .filter_map(|n| Some((n.to_owned(), group(n)?.to_owned())))
+        let names = self.regex.capture_names().flatten();
+        let names = names.filter(|n| *n != self.spec.content_field && !is(&self.spec.ts_field, n));
+        let fields: Vec<(String, Range<usize>)> = names
+            .filter_map(|n| Some((n.to_owned(), range(n)?)))
             .collect();
-        Some(Header {
-            ts: ts_raw
-                .and_then(|raw| parse_ts(raw, &self.ts_items, received))
-                .unwrap_or(received),
+        let ts = ts_raw.and_then(|raw| parse_ts(raw, &self.ts_items, received));
+        let ts_range = self.spec.ts_field.as_deref().and_then(range);
+        let header = Header {
+            ts: ts.unwrap_or(received),
             ts_raw: ts_raw.map(str::to_owned),
             severity: severity.map_or(Severity::Info, severity_of),
-            fields,
+            fields: fields
+                .iter()
+                .map(|(n, at)| (n.clone(), line[at.clone()].to_owned()))
+                .collect(),
             content: group(&self.spec.content_field)
                 .unwrap_or_default()
                 .to_owned(),
-        })
+        };
+        let located = Located {
+            content: range(&self.spec.content_field).unwrap_or(line.len()..line.len()),
+            ts: ts_range.clone().filter(|_| ts.is_some()),
+            fields,
+            ts_raw: ts_range,
+        };
+        Some((header, located))
     }
 
     pub fn is_match(&self, line: &str) -> bool {

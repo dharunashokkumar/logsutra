@@ -1,7 +1,7 @@
 //! Drain template miner (issue #1, section 7.4): one tree per format, clusters numbered in order
 //! of appearance and never removed, so an id stays valid for good.
 
-use std::collections::hash_map::Entry;
+use std::{collections::hash_map::Entry, ops::Range};
 
 use ahash::AHashMap;
 use serde::{Deserialize, Serialize};
@@ -10,7 +10,8 @@ use serde_json::Value;
 use crate::mask::{SLOT, Token};
 
 /// Raise on every change to `Snapshot`, or to masking that changes templates.
-const SNAPSHOT_VERSION: u64 = 1;
+/// 2: cleaned values are slots. Trees of version 1 may hold names as literal text.
+const SNAPSHOT_VERSION: u64 = 2;
 
 /// Larger lines become no template, so the cluster cap also caps memory.
 const MAX_TOKENS: usize = 256;
@@ -64,6 +65,8 @@ pub struct Match {
     pub template_version: u32,
     /// The original text at each `<*>` of `template`, in order.
     pub params: Vec<String>,
+    /// Where each of `params` stands in the content.
+    pub params_at: Vec<Range<usize>>,
     pub is_new: bool,
 }
 
@@ -260,12 +263,14 @@ impl Drain {
 
     fn matched(&self, index: usize, tokens: &[Token], is_new: bool) -> Match {
         let cluster = &self.clusters[index];
-        let mut params = Vec::new();
+        let (mut params, mut params_at) = (Vec::new(), Vec::new());
         for (have, token) in cluster.tokens.iter().zip(tokens) {
             if have == SLOT {
                 params.push(token.original.clone());
+                params_at.push(token.at.clone());
             } else {
                 params.extend_from_slice(&token.slots);
+                params_at.extend_from_slice(&token.slots_at);
             }
         }
         Match {
@@ -273,6 +278,7 @@ impl Drain {
             template: cluster.tokens.join(" "),
             template_version: cluster.version,
             params,
+            params_at,
             is_new,
         }
     }
@@ -284,6 +290,10 @@ impl Drain {
             template: SLOT.to_owned(),
             template_version: 1,
             params: vec![line.join(" ")],
+            params_at: match tokens {
+                [first, .., last] => std::iter::once(first.at.start..last.at.end).collect(),
+                _ => tokens.iter().map(|t| t.at.clone()).collect(),
+            },
             is_new: false,
         }
     }

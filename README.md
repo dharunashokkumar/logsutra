@@ -11,7 +11,8 @@ A Rust log pre-processing gateway that sits between log shippers and Loki. It is
 | Format learning, template naming, Ask | wired, with the mock AI only: Ask answers are canned |
 | Live LLM client | in `sutra-ai`, not wired into the gateway yet |
 | Live demo sources | Apache only |
-| PII cleaning, incidents, benchmarks | not built yet |
+| PII cleaning (addresses, names, secrets, Indian identifiers) before anything is stored | works |
+| Incidents, benchmarks | not built yet |
 
 The web app shows fixtures by default. Set `SUTRA_FIXTURE_ROUTES=0` in `.env` for real data.
 

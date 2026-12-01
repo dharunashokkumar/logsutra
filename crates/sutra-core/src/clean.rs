@@ -1,10 +1,21 @@
-//! PII cleaning (issue #1, section 7.6). The detectors land in D9; pseudonyms work already.
+//! PII cleaning (issue #1, section 7.6): what the detectors in `pii` find is replaced before
+//! anything is stored or shown. Deterministic, no LLM call.
 
-use std::{net::Ipv6Addr, sync::LazyLock};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, HashMap, hash_map::Entry},
+    net::Ipv6Addr,
+    ops::Range,
+    sync::LazyLock,
+    time::{Duration, Instant},
+};
 
 use hmac::{Hmac, KeyInit, Mac};
 use regex::Regex;
 use sha2::Sha256;
+use sutra_types::Record;
+
+use crate::pii::{self, Values};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum CleanMode {
@@ -14,7 +25,203 @@ pub enum CleanMode {
     Pseudonymize,
 }
 
+impl std::str::FromStr for CleanMode {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s {
+            "off" => Ok(Self::Off),
+            "redact" => Ok(Self::Redact),
+            "pseudonymize" => Ok(Self::Pseudonymize),
+            _ => Err(format!("`{s}` is not off, redact or pseudonymize")),
+        }
+    }
+}
+
+/// Replaces values by tokens: `ip_7f3a9c` or, when redacting, `redacted_ip`.
+#[derive(Clone)]
+pub struct Cleaner {
+    mode: CleanMode,
+    secret: Vec<u8>,
+}
+
+/// A line whose values were replaced.
+#[derive(Debug)]
+pub(crate) struct Cleaned<'a> {
+    pub text: Cow<'a, str>,
+    /// Where each token stands in `text`, and the range of the line it replaced. In order.
+    pub tokens: Vec<(Range<usize>, Range<usize>)>,
+}
+
+impl Cleaned<'_> {
+    /// A range of the line, in `text`. A token on its border is inside.
+    pub fn map(&self, at: Range<usize>) -> Range<usize> {
+        let (mut start, mut end) = (at.start, at.end);
+        for (new, old) in &self.tokens {
+            let shift = |p: usize| p - old.end + new.end;
+            if at.start >= old.end {
+                start = shift(at.start);
+            } else if at.start > old.start {
+                start = new.start;
+            }
+            if at.end >= old.end {
+                end = shift(at.end);
+            } else if at.end > old.start {
+                end = new.end;
+            }
+        }
+        start..end.max(start)
+    }
+}
+
+impl Cleaner {
+    pub fn new(mode: CleanMode, secret: impl Into<Vec<u8>>) -> Self {
+        Self {
+            mode,
+            secret: secret.into(),
+        }
+    }
+
+    pub fn mode(&self) -> CleanMode {
+        self.mode
+    }
+
+    /// The text without the values that the detectors find.
+    pub fn text<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        self.line(text, None, &[]).text
+    }
+
+    /// `fields` are the ranges that a format marks sensitive, `time` one that is a timestamp.
+    pub(crate) fn line<'a>(
+        &self,
+        line: &'a str,
+        time: Option<Range<usize>>,
+        fields: &[(&str, Range<usize>)],
+    ) -> Cleaned<'a> {
+        let mut values = Values::new(line);
+        if self.mode != CleanMode::Off {
+            if let Some(time) = time {
+                values.protect(time);
+            }
+            pii::find(&mut values);
+            for (name, at) in fields {
+                values.add_field(at.clone(), name);
+            }
+        }
+        let mut found = values.found;
+        if found.is_empty() {
+            return Cleaned {
+                text: line.into(),
+                tokens: Vec::new(),
+            };
+        }
+        found.sort_by_key(|f| f.at.start);
+        let mut text = String::with_capacity(line.len());
+        let mut tokens = Vec::with_capacity(found.len());
+        let mut at = 0;
+        for f in found {
+            text.push_str(&line[at..f.at.start]);
+            let start = text.len();
+            text.push_str(&self.token(&f.kind, &line[f.at.clone()]));
+            at = f.at.end;
+            tokens.push((start..text.len(), f.at));
+        }
+        text.push_str(&line[at..]);
+        Cleaned {
+            text: text.into(),
+            tokens,
+        }
+    }
+
+    pub(crate) fn token(&self, kind: &str, value: &str) -> String {
+        match self.mode {
+            CleanMode::Off => value.to_owned(),
+            CleanMode::Redact => format!("redacted_{kind}"),
+            CleanMode::Pseudonymize => pseudonym(&self.secret, kind, &pii::canonical(kind, value)),
+        }
+    }
+}
+
+type Key = (String, BTreeMap<String, String>);
+
+struct Held {
+    until: Instant,
+    count: u32,
+    record: Record,
+}
+
+/// Collapses records with the same template and params within a window. The first is shown at
+/// once; when the window ends, one record stands for all that followed it.
+pub struct Dedupe {
+    window: Duration,
+    /// Beyond this many different records, nothing more is collapsed.
+    max: usize,
+    held: HashMap<Key, Held>,
+    /// Windows that ended before anyone asked.
+    done: Vec<Record>,
+}
+
+impl Dedupe {
+    pub fn new(window: Duration, max: usize) -> Self {
+        Self {
+            window,
+            max,
+            held: HashMap::new(),
+            done: Vec::new(),
+        }
+    }
+
+    /// How often the record was seen in its window, this time included. Above 1 it need not be
+    /// shown.
+    pub fn observe(&mut self, record: &Record, now: Instant) -> u32 {
+        let full = self.held.len() >= self.max;
+        let key = (record.template_id.clone(), record.params.clone());
+        let fresh = || Held {
+            until: now + self.window,
+            count: 1,
+            record: record.clone(),
+        };
+        match self.held.entry(key) {
+            Entry::Occupied(mut e) if e.get().until > now => {
+                e.get_mut().count += 1;
+                e.get().count
+            }
+            Entry::Occupied(mut e) => {
+                self.done.extend(collapsed(e.insert(fresh())));
+                1
+            }
+            Entry::Vacant(e) => {
+                if !full {
+                    e.insert(fresh());
+                }
+                1
+            }
+        }
+    }
+
+    /// When `expired` next has something to do.
+    pub fn deadline(&self) -> Option<Instant> {
+        self.held.values().map(|h| h.until).min()
+    }
+
+    /// The records of every window that has ended.
+    pub fn expired(&mut self, now: Instant) -> Vec<Record> {
+        let ended = self.held.extract_if(|_, h| h.until <= now);
+        let ended = ended.filter_map(|(_, h)| collapsed(h));
+        self.done.extend(ended);
+        std::mem::take(&mut self.done)
+    }
+}
+
+/// What stands for the repeats; the first record was shown already.
+fn collapsed(held: Held) -> Option<Record> {
+    let mut record = held.record;
+    record.clean.dedup_count = held.count - 1;
+    (held.count > 1).then_some(record)
+}
+
 /// `HMAC-SHA256(secret, value)` cut to 6 hex digits: the same value always gets the same token.
+/// Not unique: two values share one by chance after a few thousand different values.
 pub fn pseudonym(secret: &[u8], prefix: &str, value: &str) -> String {
     let mut mac = Hmac::<Sha256>::new_from_slice(secret).expect("HMAC accepts any key length");
     mac.update(value.as_bytes());
@@ -402,7 +609,7 @@ fn looks_like_time(digits: &str) -> bool {
 
 /// The value that starts at `from`: quoted, or up to a blank, a `|`, or a separator that clearly
 /// ends it.
-fn value_at(line: &str, from: usize) -> (usize, usize) {
+pub(crate) fn value_at(line: &str, from: usize) -> (usize, usize) {
     let rest = &line[from..];
     if let Some(quote) = rest.chars().next().filter(|c| matches!(c, '"' | '\'')) {
         let mut escaped = false;

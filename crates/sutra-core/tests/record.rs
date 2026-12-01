@@ -30,6 +30,7 @@ fn build(template: &str, params: &[&str], names: Option<&[&str]>) -> Record {
         template: template.into(),
         template_version: 1,
         params: params.iter().map(|p| p.to_string()).collect(),
+        params_at: vec![0..0; params.len()],
         is_new: false,
     };
     let names: Option<Vec<NamedParam>> = names.map(|names| {

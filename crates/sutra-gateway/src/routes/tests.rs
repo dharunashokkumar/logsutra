@@ -39,7 +39,9 @@ pub fn app(fixture_routes: bool, loki_url: &str) -> App {
             web_dir: "nowhere".into(),
             formats_dir: "nowhere".into(),
             pseudonym_secret: "test".into(),
+            clean: Default::default(),
         },
+        cleaner: sutra_core::clean::Cleaner::new(Default::default(), "test"),
         http: reqwest::Client::builder().no_proxy().build().unwrap(),
         loki: mpsc::channel(1).0,
         ai: Box::new(sutra_ai::MockAi::new(repo("fixtures/llm"))),
@@ -463,6 +465,7 @@ async fn learned_format_and_template_fill_the_detail() {
         template: "port <*> open".into(),
         template_version: 1,
         params: vec!["1".into()],
+        params_at: std::iter::once(5..6).collect(),
         is_new: true,
     };
     let now = Utc::now();

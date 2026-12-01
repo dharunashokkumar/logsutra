@@ -11,6 +11,7 @@ mod state;
 use std::{sync::Arc, time::Duration};
 
 use axum::{Router, extract::DefaultBodyLimit, routing::post};
+use sutra_core::clean::{CleanMode, Cleaner};
 use tokio::time::Instant;
 use tower_http::{
     services::{ServeDir, ServeFile},
@@ -24,10 +25,15 @@ async fn main() -> anyhow::Result<()> {
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .init();
-    let config = config::Config::from_env();
+    let config = config::Config::from_env()?;
 
-    if std::env::var("SUTRA_LLM_MODE").is_ok_and(|m| m == "live") {
+    let live = std::env::var("SUTRA_LLM_MODE").is_ok_and(|m| m == "live");
+    config.check(live)?;
+    if live {
         tracing::warn!("SUTRA_LLM_MODE=live is not available until S1; using the mock");
+    }
+    if config.clean == CleanMode::Off {
+        tracing::warn!("SUTRA_CLEAN=off: personal data is stored as it arrives");
     }
     let registry = registry::Registry::load(&config.formats_dir)?;
     let db = match &config.database_url {
@@ -58,6 +64,7 @@ async fn main() -> anyhow::Result<()> {
     let (stop, stopped) = tokio::sync::watch::channel(false);
 
     let app: state::App = Arc::new(state::State {
+        cleaner: Cleaner::new(config.clean, config.pseudonym_secret.clone()),
         ai: Box::new(sutra_ai::MockAi::new(config.fixtures_dir.join("llm"))),
         // Only MockAi exists until S1.
         llm_mode: sutra_types::LlmMode::Mock,

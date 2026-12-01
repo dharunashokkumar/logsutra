@@ -593,11 +593,13 @@ pub mod testing {
             // Not a folder, so nothing is ever written there.
             formats_dir: "/dev/null".into(),
             pseudonym_secret: "test-secret".into(),
+            clean: Default::default(),
         };
         change(&mut config);
         let script = ai.script.clone();
         let app = Arc::new(State {
             config,
+            cleaner: sutra_core::clean::Cleaner::new(Default::default(), "test-secret"),
             http: reqwest::Client::new(),
             loki: tokio::sync::mpsc::channel(1).0,
             ai: Box::new(ai),

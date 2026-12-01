@@ -5,7 +5,7 @@ use std::{
     collections::{BTreeMap, HashMap},
     panic::{AssertUnwindSafe, catch_unwind},
     sync::{
-        Arc, LazyLock, Mutex, MutexGuard, PoisonError,
+        Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicUsize, Ordering},
     },
     time::Duration,
@@ -13,15 +13,13 @@ use std::{
 
 use chrono::{DateTime, Utc};
 use sutra_core::{
+    clean::Dedupe,
     detect::{SAMPLE_SIZE, detect},
     drain::Match,
-    format::{Format, Header},
-    mask::mask,
-    record::build_record,
+    format::{Format, Header, Located},
+    record::{Draft, generic_spec},
 };
-use sutra_types::{
-    FormatOrigin, FormatSpec, LiveEvent, Record, Severity, SourceState, SourceStatus,
-};
+use sutra_types::{FormatOrigin, LiveEvent, Record, Severity, SourceState, SourceStatus};
 use tokio::{
     sync::{
         mpsc::{self, Receiver, Sender},
@@ -302,20 +300,11 @@ fn foreign_metadata(sent: BTreeMap<String, String>) -> BTreeMap<String, String> 
         .collect()
 }
 
-/// The generic path as a format: the whole line is the content.
-static GENERIC: LazyLock<FormatSpec> = LazyLock::new(|| FormatSpec {
-    id: UNKNOWN.to_owned(),
-    name: UNKNOWN.to_owned(),
-    origin: FormatOrigin::Generic,
-    line_regex: "^(?P<content>(?s:.*))$".to_owned(),
-    ts_format: None,
-    ts_field: None,
-    severity_field: None,
-    content_field: "content".to_owned(),
-    fields: Vec::new(),
-    sensitive_params: Vec::new(),
-    samples: Vec::new(),
-});
+/// Stands in for a line that could not be cleaned: it must neither leak nor get lost.
+const WITHHELD: &str = "[line withheld: cleaning failed]";
+/// Different records held to collapse repeats, per source.
+const MAX_DEDUPE: usize = 1_000;
+const DEDUPE_WINDOW: Duration = Duration::from_secs(5);
 
 struct Parsed {
     record: Record,
@@ -345,6 +334,7 @@ struct Source {
     last_seen: DateTime<Utc>,
     published: Instant,
     dirty: bool,
+    dedupe: Dedupe,
 }
 
 impl Source {
@@ -367,6 +357,7 @@ impl Source {
             last_seen: Utc::now(),
             published: Instant::now(),
             dirty: false,
+            dedupe: Dedupe::new(DEDUPE_WINDOW, MAX_DEDUPE),
         }
     }
 
@@ -410,6 +401,10 @@ impl Source {
             }
         }
         self.publish();
+        let end = Instant::now() + DEDUPE_WINDOW;
+        for record in self.dedupe.expired(end.into_std()) {
+            self.show(record);
+        }
     }
 
     /// Counts go on from what Postgres restored; the format is detected again.
@@ -432,7 +427,11 @@ impl Source {
 
     fn wake(&self) -> Option<Instant> {
         let publish = self.dirty.then(|| self.published + STATUS_AGE);
-        [publish, self.detect_by].into_iter().flatten().min()
+        let dedupe = self.dedupe.deadline().map(Instant::from_std);
+        [publish, self.detect_by, dedupe]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     fn tick(&mut self) {
@@ -442,6 +441,9 @@ impl Source {
         }
         if self.dirty && self.published + STATUS_AGE <= now {
             self.publish();
+        }
+        for record in self.dedupe.expired(now.into_std()) {
+            self.show(record);
         }
     }
 
@@ -463,40 +465,44 @@ impl Source {
     }
 
     fn parse(&self, text: &str, now: DateTime<Utc>) -> Parsed {
-        let registry = &self.app.registry;
-        let header = self.header(text, now);
-        let format = header.as_ref().map(|(known, _)| known.info.spec.id.clone());
-        let (known, header) = match header {
-            Some((known, header)) => (Some(known), header),
-            None => {
-                let header = Header {
-                    ts: now,
-                    ts_raw: None,
-                    severity: Severity::Info,
-                    fields: BTreeMap::new(),
-                    content: text.to_owned(),
-                };
-                (None, header)
+        let (registry, cleaner) = (&self.app.registry, &self.app.cleaner);
+        let (known, draft) = match self.header(text, now) {
+            Some((known, header, at)) => {
+                let draft = Draft::known(cleaner, &known.format.spec, header, at, text);
+                (Some(known), draft)
             }
+            None => (None, Draft::generic(cleaner, text, now)),
         };
-        let spec = known.as_ref().map_or(&*GENERIC, |k| &k.format.spec);
+        let spec = known.as_ref().map_or(generic_spec(), |k| &k.format.spec);
         let drain = registry.drain(&spec.id);
-        let tokens = mask(&header.content);
-        let m = lock(&drain).insert(&tokens);
+        let m = lock(&drain).insert(draft.tokens());
         let names = registry.names(&m.template);
         let names = names.as_deref().map(Vec::as_slice);
-        let (service, host) = (&self.service, &self.host);
-        let record = build_record(spec, header, &m, names, service, host, text);
-        registry.observe(&record, &m, format.is_some(), now);
-        Parsed { record, m, format }
+        let record = draft.finish(cleaner, spec, &m, names, &self.service, &self.host);
+        registry.observe(&record, &m, known.is_some(), now);
+        Parsed {
+            record,
+            m,
+            format: known.map(|k| k.info.spec.id.clone()),
+        }
+    }
+
+    fn clean_raw(&self, text: &str) -> String {
+        catch_unwind(AssertUnwindSafe(|| {
+            self.app.cleaner.text(text).into_owned()
+        }))
+        .unwrap_or_else(|_| {
+            tracing::error!("cleaning panicked, line withheld");
+            WITHHELD.to_owned()
+        })
     }
 
     /// Active formats first, then the others; builtin ones before those learned elsewhere.
-    fn header(&self, text: &str, now: DateTime<Utc>) -> Option<(Arc<Known>, Header)> {
+    fn header(&self, text: &str, now: DateTime<Utc>) -> Option<(Arc<Known>, Header, Located)> {
         let registry = &self.app.registry;
         let try_one = |known: Arc<Known>| {
-            let header = known.format.parse(text, now)?;
-            Some((known, header))
+            let (header, at) = known.format.locate(text, now)?;
+            Some((known, header, at))
         };
         let mut active = self.active.iter().filter_map(|(id, _)| registry.format(id));
         active.find_map(try_one).or_else(|| {
@@ -510,8 +516,12 @@ impl Source {
         })
     }
 
-    fn output(&self, line: Line, parsed: Option<Parsed>) -> Line {
+    fn output(&mut self, line: Line, parsed: Option<Parsed>) -> Line {
         let mut metadata = foreign_metadata(line.metadata);
+        for value in metadata.values_mut() {
+            *value = self.clean_raw(value);
+        }
+        let size = line.text.len();
         if self.overflow() {
             let (service, host) = source_key(&line.labels);
             metadata.insert("orig_service".into(), service);
@@ -519,20 +529,25 @@ impl Source {
         }
         let mut severity = Severity::Info;
         let mut format = UNKNOWN.to_owned();
-        if let Some(Parsed { record, m, .. }) = parsed {
+        let mut text = if let Some(Parsed { record, m, .. }) = parsed {
             severity = record.severity;
             format = cut(&record.source.format, MAX_LABEL).to_owned();
             metadata.insert("template_id".into(), m.template_id);
             metadata.insert("template_version".into(), m.template_version.to_string());
             metadata.extend(params_metadata(&record.params));
-            if self.app.live.receiver_count() > 0 {
-                let event = LiveEvent::Record(Box::new(record));
-                let _ = self.app.live.send(Arc::new(event));
+            let seen = self.dedupe.observe(&record, Instant::now().into_std());
+            let raw = record.raw.clone();
+            if seen > 1 {
+                metadata.insert("dedup_count".into(), seen.to_string());
+            } else {
+                self.show(record);
             }
-        }
-        let mut text = line.text;
+            raw
+        } else {
+            self.clean_raw(&line.text)
+        };
         if text.len() > MAX_LOKI_LINE {
-            metadata.insert(ORIG_BYTES.to_owned(), text.len().to_string());
+            metadata.insert(ORIG_BYTES.to_owned(), size.to_string());
             text.truncate(cut(&text, MAX_LOKI_LINE).len());
         }
         Line {
@@ -545,6 +560,13 @@ impl Source {
             text,
             metadata,
             ..line
+        }
+    }
+
+    fn show(&self, record: Record) {
+        if self.app.live.receiver_count() > 0 {
+            let event = LiveEvent::Record(Box::new(record));
+            let _ = self.app.live.send(Arc::new(event));
         }
     }
 
@@ -768,7 +790,8 @@ mod tests {
             let (stop, shutdown) = watch::channel(false);
             let (live_tx, live) = broadcast::channel(1_000);
             let app = Arc::new(State {
-                config: Config::from_env(),
+                config: Config::from_env().unwrap(),
+                cleaner: sutra_core::clean::Cleaner::new(Default::default(), "test"),
                 http: reqwest::Client::new(),
                 loki: tx,
                 ai: Box::new(sutra_ai::MockAi::new("no-such-dir")),
@@ -937,7 +960,7 @@ mod tests {
         for (i, (l, text)) in out.iter().zip(&texts).enumerate() {
             let want = ["apache_error", "apache_access"][usize::from(i % 4 != 0)];
             assert_eq!(l.labels["format"], want);
-            assert_eq!(l.text, *text);
+            assert_eq!(l.text, b.app.cleaner.text(text));
             assert_eq!(l.metadata["template_id"], format!("{want}:T0001"));
         }
         let s = b.status("web");
@@ -994,6 +1017,82 @@ mod tests {
                 ("p_param_1", "42"),
                 ("trace", "theirs"),
             ])
+        );
+    }
+
+    #[tokio::test]
+    async fn personal_data_reaches_neither_loki_nor_the_live_stream_nor_the_registry() {
+        let mut b = Bench::new(Limits::default());
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../formats");
+        for known in Registry::load(dir.as_ref()).unwrap().formats() {
+            b.app
+                .registry
+                .add_format(known.info.clone(), known.format.clone());
+        }
+        let ssh = "Dec  5 10:15:02 ssh-01 sshd[1]: Failed password for oracle from 203.0.113.9 port 5 ssh2";
+        let access = r#"203.0.113.9 - asha [30/Nov/2026:10:00:00 +0000] "GET /a?token=abc123 HTTP/1.1" 404 5 "-" "curl/8""#;
+        let plain = "mail to asha.rao@example.org, password=hunter2";
+        let mut lines = vec![line("a", ssh), line("a", access), line("a", plain)];
+        lines[0]
+            .metadata
+            .insert("peer".into(), "203.0.113.9".into());
+        let huge = format!("{} 203.0.113.9 password=hunter2", "x".repeat(300_000));
+        lines.push(line("a", &huge));
+        let out = b.push(lines).await;
+        let mut seen = format!("{out:?}");
+        while let Ok(event) = b.live.try_recv() {
+            seen += &serde_json::to_string(&*event).unwrap();
+        }
+        for t in b.app.registry.templates() {
+            seen += &format!("{:?}", b.app.registry.template(&t.id));
+        }
+        for (_, drain) in b.app.registry.drains() {
+            seen += &lock(&drain).snapshot().to_string();
+        }
+        for secret in [
+            "203.0.113.9",
+            "oracle",
+            "asha",
+            "abc123",
+            "example.org",
+            "hunter2",
+        ] {
+            assert!(!seen.contains(secret), "{secret}");
+        }
+        assert_eq!(out[0].labels["format"], "openssh");
+        assert_eq!(out[1].labels["format"], "apache_access");
+        let token = b.app.cleaner.text("203.0.113.9").into_owned();
+        assert!(
+            out.iter()
+                .all(|l| l.text.contains(&token) || l.text.starts_with("mail"))
+        );
+        assert_eq!(out[0].metadata["peer"], token);
+        assert_eq!(b.app.registry.overview().redactions_total, 7);
+        // Loki's line still parses, so `/logs` can show its fields.
+        let f = b.app.registry.format("apache_access").unwrap();
+        assert!(f.format.is_match(&out[1].text));
+    }
+
+    #[tokio::test]
+    async fn repeats_are_shown_once_and_stored_each() {
+        let mut b = Bench::new(Limits::default());
+        let out = b.push(vec![line("a", "link 3 down"); 4]).await;
+        let counts: Vec<_> = out
+            .iter()
+            .map(|l| l.metadata.get("dedup_count").map(String::as_str))
+            .collect();
+        assert_eq!(counts, [None, Some("2"), Some("3"), Some("4")]);
+        b.finish().await;
+        let mut shown = Vec::new();
+        while let Ok(event) = b.live.try_recv() {
+            if let LiveEvent::Record(r) = &*event {
+                shown.push(r.clean.dedup_count);
+            }
+        }
+        assert_eq!(shown, [1, 3]);
+        assert_eq!(
+            b.app.registry.template("unknown:T0001").unwrap().info.count,
+            4
         );
     }
 

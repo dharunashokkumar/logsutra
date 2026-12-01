@@ -5,7 +5,6 @@ use axum::{
     extract::{Path, State},
 };
 use chrono::Utc;
-use sutra_core::clean::mask_for_llm;
 use sutra_types::{TemplateDetail, TemplateInfo, TemplateQuery, TemplateSort, ValueCount};
 
 use super::{Error, Params, fixture};
@@ -51,12 +50,7 @@ pub async fn one(
     if !app.config.fixture_routes {
         let t = app.registry.template(&id);
         let t = t.ok_or_else(|| Error::not_found("no such template"))?;
-        let secret = app.config.pseudonym_secret.as_bytes();
-        return Ok(Json(detail(
-            secret,
-            t,
-            Utc::now().timestamp().div_euclid(60),
-        )));
+        return Ok(Json(detail(t, Utc::now().timestamp().div_euclid(60))));
     }
     let detail: TemplateDetail = fixture(&app, "template_detail").await?;
     if detail.info.id == id {
@@ -75,14 +69,13 @@ pub async fn one(
     }))
 }
 
-/// `minute` is the current Unix minute, the last point of the series. Samples are masked here and
-/// not when they are stored: only the last five of many lines are ever read.
-fn detail(secret: &[u8], t: Template, minute: i64) -> TemplateDetail {
+/// `minute` is the current Unix minute, the last point of the series.
+fn detail(t: Template, minute: i64) -> TemplateDetail {
     let count = |m: i64| t.minutes.get(&m).copied().unwrap_or(0);
     TemplateDetail {
         series: (minute - MINUTES + 1..=minute).map(count).collect(),
         info: named(t.info),
-        samples: t.samples.iter().map(|s| mask_for_llm(secret, s)).collect(),
+        samples: t.samples.into(),
         param_stats: t.values.into_iter().map(|(k, v)| (k, top(v))).collect(),
     }
 }
@@ -141,20 +134,21 @@ mod tests {
     }
 
     #[test]
-    fn samples_are_masked() {
+    fn samples_are_shown_as_stored_because_they_were_cleaned_on_the_way_in() {
         let mut t = template("a:T0001", "Failed password for <*> from <*>", &[]);
-        t.samples = ["Failed password for root from 203.0.113.9".to_owned()].into();
-        let d = detail(b"secret", t, 100);
-        assert_eq!(d.samples.len(), 1);
-        assert!(d.samples[0].starts_with("Failed password for "));
-        assert!(!d.samples[0].contains("root") && !d.samples[0].contains("203.0.113.9"));
+        t.samples = ["Failed password for user_0a91f3 from ip_7f3a9c".to_owned()].into();
+        let d = detail(t, 100);
+        assert_eq!(
+            d.samples,
+            ["Failed password for user_0a91f3 from ip_7f3a9c"]
+        );
     }
 
     #[test]
     fn series_is_oldest_first_and_ends_now() {
         let mut t = template("a:T0001", "x", &[]);
         t.minutes = [(40, 9), (41, 1), (99, 5), (100, 7)].into();
-        let series = detail(b"secret", t, 100).series;
+        let series = detail(t, 100).series;
         assert_eq!(series.len(), 60);
         assert_eq!(series[0], 1);
         assert_eq!(series[1], 0);
