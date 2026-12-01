@@ -11,7 +11,9 @@ for user in deploy backup; do
   id "$user" >/dev/null 2>&1 || adduser -D "$user"
 done
 DEPLOY=$(password)
-printf 'deploy:%s\nbackup:%s\nroot:%s\n' "$DEPLOY" "$(password)" "$(password)" | chpasswd >/dev/null 2>&1
+# Its success messages would count as log lines, so they are shown only when it fails.
+said=$(printf 'deploy:%s\nbackup:%s\nroot:%s\n' "$DEPLOY" "$(password)" "$(password)" | chpasswd 2>&1) ||
+  { echo "$said" >&2; exit 1; }
 printf '%s' "$DEPLOY" > /run/demo/deploy
 
 cat > /etc/ssh/sshd_config <<'CONF'
@@ -40,5 +42,10 @@ awk '/Could not get shadow information for NOUSER|syslogd started/ { next }
 { sub(/^.{15} [^ ]+ [a-z0-9]+[.][a-z]+ /, substr($0, 1, 15) " " $4 " "); print; fflush() }' \
   < /run/syslog.fifo &
 syslogd -n -t -O - > /run/syslog.fifo &
-while [ ! -S /dev/log ]; do sleep 0.1; done
+tries=0
+while [ ! -S /dev/log ]; do
+  tries=$((tries + 1))
+  [ "$tries" -le 50 ] || { echo "syslogd did not start" >&2; exit 1; }
+  sleep 0.1
+done
 exec /usr/sbin/sshd -D
