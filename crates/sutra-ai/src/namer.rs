@@ -3,13 +3,12 @@
 //! Names are cached forever per template text in the `LlmStore`, so a repeated template never
 //! costs a call. A template that generalizes to a different number of `<*>` has different text,
 //! so it is named again. Up to 25 templates go in one call. Each template is checked on its own;
-//! the ones that fail get one more call with the reasons, and a template that fails twice is
-//! cached as `param_1..n` so it does not burn quota forever.
+//! the ones that fail get one more call with the reasons. A template that fails twice gets
+//! `param_1..n`, every slot marked sensitive, and is **not** cached: a bad reply from a free
+//! model never leaves permanent names. The gateway stops asking after two failures, so this
+//! does not burn quota.
 
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    sync::Arc,
-};
+use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
 use serde::Deserialize;
@@ -34,7 +33,7 @@ impl LlmTemplateNamer {
     }
 
     async fn cached(&self, template: &str) -> Option<Vec<NamedParam>> {
-        let hit = self.client.store().cache_get(&names_key(template)).await?;
+        let hit = self.client.cache_get(&names_key(template)).await?;
         let params: Vec<NamedParam> = serde_json::from_str(&hit).ok()?;
         check_params(template, &params).ok()?;
         Some(params)
@@ -42,10 +41,7 @@ impl LlmTemplateNamer {
 
     async fn remember(&self, template: &str, params: &[NamedParam]) {
         if let Ok(text) = serde_json::to_string(params) {
-            self.client
-                .store()
-                .cache_put(&names_key(template), &text)
-                .await;
+            self.client.cache_put(&names_key(template), &text).await;
         }
     }
 
@@ -71,8 +67,9 @@ impl LlmTemplateNamer {
                 .await
             {
                 Ok(reply) => reply,
-                // The whole reply had the wrong shape: a failed round for every template.
-                Err(AiError::Validation(e)) => {
+                // The whole reply had the wrong shape, or no model gave JSON: a failed round
+                // for every template.
+                Err(AiError::Validation(e) | AiError::BadResponse(e)) => {
                     todo = todo
                         .into_iter()
                         .map(|(t, _)| (t, Some(e.clone())))
@@ -98,11 +95,9 @@ impl LlmTemplateNamer {
             }
             todo = again;
         }
-        // Failed twice: settle on param_1..n for good.
+        // Failed twice: param_1..n for now, not cached, so a later call asks again.
         for (template, _) in todo {
-            let params = fallback(template);
-            self.remember(template, &params).await;
-            named.insert(template.to_string(), params);
+            named.insert(template.to_string(), fallback(template));
         }
         Ok(named)
     }
@@ -200,13 +195,13 @@ fn parse_reply(value: &Value) -> Result<BTreeMap<String, Vec<NamedParam>>, Strin
         .collect())
 }
 
-/// Exactly one unique snake_case name per `<*>`.
+/// Exactly one snake_case name per `<*>`. A repeated name is fine: the gateway's
+/// `check_names` turns it into `_2`, `_3`, and rejecting it here would only cost a retry.
 pub fn check_params(template: &str, params: &[NamedParam]) -> Result<(), String> {
     let want = slots(template);
     if params.len() != want {
         return Err(format!("{} names for {want} <*> slots", params.len()));
     }
-    let mut seen = BTreeSet::new();
     for p in params {
         let ok = (1..=MAX_NAME).contains(&p.name.len())
             && p.name.as_bytes()[0].is_ascii_lowercase()
@@ -219,18 +214,17 @@ pub fn check_params(template: &str, params: &[NamedParam]) -> Result<(), String>
                 "{name:?} is not a snake_case name of at most {MAX_NAME} characters"
             ));
         }
-        if !seen.insert(p.name.as_str()) {
-            return Err(format!("{:?} is used twice", p.name));
-        }
     }
     Ok(())
 }
 
+/// `param_1..n` for a template nobody could name. Nothing is known about the slots, so every
+/// one is treated as sensitive.
 pub fn fallback(template: &str) -> Vec<NamedParam> {
     (1..=slots(template))
         .map(|i| NamedParam {
             name: format!("param_{i}"),
-            sensitive: false,
+            sensitive: true,
         })
         .collect()
 }
@@ -258,11 +252,8 @@ mod tests {
                 .unwrap_err()
                 .contains("1 names for 2")
         );
-        assert!(
-            check_params(t, &p(&["port", "port"]))
-                .unwrap_err()
-                .contains("twice")
-        );
+        // A repeat is the gateway's to rename.
+        assert!(check_params(t, &p(&["port", "port"])).is_ok());
         for bad in ["Port", "src ip", "1st", "", "a-b"] {
             assert!(check_params(t, &p(&["src_ip", bad])).is_err(), "{bad}");
         }
@@ -270,8 +261,15 @@ mod tests {
     }
 
     #[test]
-    fn fallback_names_every_slot() {
-        assert_eq!(fallback("a <*> b <*>"), p(&["param_1", "param_2"]));
+    fn fallback_names_every_slot_and_marks_it_sensitive() {
+        let names: Vec<NamedParam> = p(&["param_1", "param_2"])
+            .into_iter()
+            .map(|x| NamedParam {
+                sensitive: true,
+                ..x
+            })
+            .collect();
+        assert_eq!(fallback("a <*> b <*>"), names);
         assert!(fallback("no slots").is_empty());
     }
 
