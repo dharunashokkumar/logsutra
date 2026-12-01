@@ -77,7 +77,8 @@ impl IncidentSummarizer for MockAi {
 impl LogAsker for MockAi {
     /// Canned LogQL and answer, but the query really runs when Loki is reachable. Suggested
     /// question n (1-based) answers from `ask_<n>.json`; the first and any other question from
-    /// `ask.json`.
+    /// `ask.json`. When Loki's rows replace the canned ones, the canned answer (which describes
+    /// the canned rows) is replaced too, so the page never shows numbers the rows do not have.
     async fn ask(&self, q: AskRequest, exec: &dyn LogQlExecutor) -> Result<AskResponse, AiError> {
         let suggested = crate::ask::SUGGESTED_QUESTIONS
             .iter()
@@ -90,6 +91,10 @@ impl LogAsker for MockAi {
         if let Ok(serde_json::Value::Array(rows)) = exec.run(&res.logql, 50).await
             && !rows.is_empty()
         {
+            res.answer = match rows.len() {
+                1 => "1 row from Loki; the mock does not summarize.".to_string(),
+                n => format!("{n} rows from Loki; the mock does not summarize."),
+            };
             res.rows = rows;
         }
         Ok(res)
