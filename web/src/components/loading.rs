@@ -2,7 +2,8 @@ use leptos::prelude::*;
 
 use super::Skeleton;
 
-/// The one loading state every page uses: three skeleton lines, announced to screen readers.
+/// The shared loading state for list and detail pages: three skeleton lines, announced to
+/// screen readers. Overview keeps its KPI-sized skeleton.
 #[component]
 pub fn Loading() -> impl IntoView {
     view! {
