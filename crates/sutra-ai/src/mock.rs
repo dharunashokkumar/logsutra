@@ -30,17 +30,13 @@ impl MockAi {
 impl FormatLearner for MockAi {
     /// `learn_<service>.json`. A service without a fixture is an error, so it stays `generic`.
     async fn learn(&self, req: LearnRequest) -> Result<LearnedFormat, AiError> {
-        let safe = req
-            .service
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-        if !safe || req.service.is_empty() {
+        if !crate::learner::service_ok(&req.service) {
             return Err(AiError::Validation(format!(
                 "unusable service name {:?}",
                 req.service
             )));
         }
-        self.load(&format!("learn_{}", req.service))
+        self.load(&crate::learner::fixture_name(&req.service))
     }
 }
 

@@ -1,119 +1,17 @@
 //! `LlmClient` against a local fake OpenAI-compatible server. No real key, no network.
 
+mod common;
+
 use std::{
-    collections::VecDeque,
     sync::{Arc, Mutex},
     time::Duration,
 };
 
-use axum::{
-    Json, Router,
-    extract::State,
-    http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
-    routing::post,
-};
 use chrono::NaiveDate;
+use common::{KEY, Reply, client, config, fake};
 use serde_json::{Value, json};
-use sutra_ai::{AiError, ApiKey, ChatRequest, LlmClient, LlmConfig, MemoryStore};
+use sutra_ai::{AiError, ChatRequest, LlmClient, LlmConfig, MemoryStore};
 use sutra_types::LlmMode;
-
-const KEY: &str = "sk-test-not-a-real-key-0123456789";
-
-#[derive(Clone)]
-enum Reply {
-    Status(u16),
-    Content(&'static str),
-    Hang,
-}
-
-struct Fake {
-    script: Mutex<VecDeque<Reply>>,
-    fallback: Reply,
-    hits: Mutex<Vec<Value>>,
-    auth: Mutex<Vec<String>>,
-}
-
-impl Fake {
-    fn models(&self) -> Vec<String> {
-        let hits = self.hits.lock().unwrap();
-        hits.iter()
-            .map(|b| b["model"].as_str().unwrap_or_default().to_string())
-            .collect()
-    }
-    fn hits(&self) -> usize {
-        self.hits.lock().unwrap().len()
-    }
-}
-
-async fn handler(
-    State(f): State<Arc<Fake>>,
-    headers: HeaderMap,
-    Json(body): Json<Value>,
-) -> Response {
-    f.hits.lock().unwrap().push(body);
-    let auth = headers
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or_default()
-        .to_string();
-    f.auth.lock().unwrap().push(auth);
-    let reply = f
-        .script
-        .lock()
-        .unwrap()
-        .pop_front()
-        .unwrap_or_else(|| f.fallback.clone());
-    match reply {
-        Reply::Status(code) => (
-            StatusCode::from_u16(code).unwrap(),
-            Json(json!({"error": {"message": "fake failure"}})),
-        )
-            .into_response(),
-        Reply::Content(c) => {
-            Json(json!({"choices": [{"message": {"content": c}}]})).into_response()
-        }
-        Reply::Hang => {
-            tokio::time::sleep(Duration::from_secs(10)).await;
-            StatusCode::OK.into_response()
-        }
-    }
-}
-
-async fn fake(script: Vec<Reply>, fallback: Reply) -> (String, Arc<Fake>) {
-    let state = Arc::new(Fake {
-        script: Mutex::new(script.into()),
-        fallback,
-        hits: Mutex::new(Vec::new()),
-        auth: Mutex::new(Vec::new()),
-    });
-    let app = Router::new()
-        .route("/v1/chat/completions", post(handler))
-        .with_state(state.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    (format!("http://{addr}/v1"), state)
-}
-
-fn config(base: &str, models: &[&str]) -> LlmConfig {
-    LlmConfig {
-        mode: LlmMode::Live,
-        base_url: base.to_string(),
-        api_key: ApiKey::new(KEY),
-        models: models.iter().map(|m| m.to_string()).collect(),
-        rpm_limit: 10_000,
-        daily_limit: 50,
-        timeout: Duration::from_millis(300),
-        retries_per_model: 1,
-        backoff: Duration::from_millis(1),
-        record_dir: None,
-    }
-}
-
-fn client(cfg: LlmConfig) -> LlmClient {
-    LlmClient::new(cfg, Arc::new(MemoryStore::default())).unwrap()
-}
 
 fn req(user: &str) -> ChatRequest {
     ChatRequest {
@@ -235,6 +133,40 @@ async fn cached_prompt_makes_no_request() {
     assert_eq!(second.value, json!({"ok": true}));
     assert_eq!(f.hits(), 1);
     assert_eq!(c.usage().await.calls_today, 1);
+}
+
+#[tokio::test]
+async fn a_rejected_reply_is_not_cached() {
+    let (base, f) = fake(vec![], OK).await;
+    let c = client(config(&base, &["m1", "m2"]));
+    let err = c
+        .complete_checked(&req("same"), |_| Err("no".into()))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, AiError::Validation(ref e) if e == "no"),
+        "{err:?}"
+    );
+    // No other model was tried for a rejected reply.
+    assert_eq!(f.models(), ["m1"]);
+    // The next call asks again instead of answering from the cache.
+    let again = c.complete(&req("same")).await.unwrap();
+    assert!(!again.cached);
+    assert_eq!(f.hits(), 2);
+}
+
+#[tokio::test]
+async fn a_cached_reply_the_check_now_rejects_is_asked_again() {
+    let (base, f) = fake(vec![], OK).await;
+    let c = client(config(&base, &["m1"]));
+    c.complete(&req("same")).await.unwrap();
+    assert_eq!(f.hits(), 1);
+    let err = c
+        .complete_checked(&req("same"), |_| Err("stale".into()))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AiError::Validation(_)), "{err:?}");
+    assert_eq!(f.hits(), 2);
 }
 
 #[tokio::test]
