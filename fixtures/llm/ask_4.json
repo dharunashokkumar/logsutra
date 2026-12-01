@@ -1,0 +1,11 @@
+{
+  "logql": "sum by (station) (count_over_time({service=\"demo-groundstation\"} |~ \"EVT=(CRC_ERROR|SNR_LOW|ANTENNA_FAULT|DOWNLINK_TIMEOUT)\" [15m]))",
+  "explanation": "Counts ground-station error events per station over the last 15 minutes.",
+  "rows": [
+    { "labels": { "station": "GS-07" }, "value": 9 },
+    { "labels": { "station": "GS-02" }, "value": 4 },
+    { "labels": { "station": "GS-11" }, "value": 2 }
+  ],
+  "answer": "GS-07 reported the most error events in the last 15 minutes, 9 in total, followed by GS-02 with 4 and GS-11 with 2.",
+  "cached": false
+}

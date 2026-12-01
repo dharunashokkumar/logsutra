@@ -1,0 +1,13 @@
+{
+  "logql": "topk(5, sum by (template_id) (count_over_time({service=~\".+\"} [1h])))",
+  "explanation": "Counts lines per template over the last hour across all services and keeps the five largest.",
+  "rows": [
+    { "labels": { "template_id": "apache_access:T0001" }, "value": 14220 },
+    { "labels": { "template_id": "openssh:T0007" }, "value": 6904 },
+    { "labels": { "template_id": "groundstation:T0003" }, "value": 3311 },
+    { "labels": { "template_id": "hadoop:T0012" }, "value": 1876 },
+    { "labels": { "template_id": "openssh:T0002" }, "value": 951 }
+  ],
+  "answer": "The busiest template in the last hour is apache_access:T0001 with 14,220 lines. The SSH failed-password template openssh:T0007 is second with 6,904, ahead of groundstation:T0003 (3,311).",
+  "cached": false
+}

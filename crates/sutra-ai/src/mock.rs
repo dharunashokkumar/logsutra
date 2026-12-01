@@ -75,9 +75,18 @@ impl IncidentSummarizer for MockAi {
 
 #[async_trait]
 impl LogAsker for MockAi {
-    /// Canned LogQL and answer, but the query really runs when Loki is reachable.
-    async fn ask(&self, _q: AskRequest, exec: &dyn LogQlExecutor) -> Result<AskResponse, AiError> {
-        let mut res: AskResponse = self.load("ask")?;
+    /// Canned LogQL and answer, but the query really runs when Loki is reachable. Suggested
+    /// question n (1-based) answers from `ask_<n>.json`; the first and any other question from
+    /// `ask.json`.
+    async fn ask(&self, q: AskRequest, exec: &dyn LogQlExecutor) -> Result<AskResponse, AiError> {
+        let suggested = crate::ask::SUGGESTED_QUESTIONS
+            .iter()
+            .position(|s| s.eq_ignore_ascii_case(q.question.trim()));
+        let name = match suggested {
+            Some(i) if i > 0 => format!("ask_{}", i + 1),
+            _ => "ask".to_string(),
+        };
+        let mut res: AskResponse = self.load(&name)?;
         if let Ok(serde_json::Value::Array(rows)) = exec.run(&res.logql, 50).await
             && !rows.is_empty()
         {

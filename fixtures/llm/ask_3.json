@@ -1,0 +1,10 @@
+{
+  "logql": "{service=\"demo-apache\"} | status >= 500",
+  "explanation": "Apache access log lines whose status code is 500 or higher.",
+  "rows": [
+    { "ts": "2026-12-05T10:15:04Z", "line": "ip_2b91e0 - - [05/Dec/2026:10:15:04 +0000] \"GET /api/broken HTTP/1.1\" 500 531 \"-\" \"Mozilla/5.0 (X11; Linux x86_64) Firefox/145.0\"", "labels": { "service": "demo-apache", "host": "apache-01" } },
+    { "ts": "2026-12-05T10:14:59Z", "line": "ip_2b91e0 - - [05/Dec/2026:10:14:59 +0000] \"GET /api/broken HTTP/1.1\" 500 531 \"-\" \"Mozilla/5.0 (X11; Linux x86_64) Firefox/145.0\"", "labels": { "service": "demo-apache", "host": "apache-01" } }
+  ],
+  "answer": "The latest 5xx errors are all 500 responses to GET /api/broken, the most recent at 10:15:04 UTC. Every one comes from the same client, ip_2b91e0.",
+  "cached": false
+}
