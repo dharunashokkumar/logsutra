@@ -1,5 +1,4 @@
-//! The parsing engine: masking, Drain, formats, detection, cleaning and records. Anomaly detection
-//! (D10) is still a placeholder.
+//! The parsing engine: masking, Drain, formats, detection, cleaning, records and anomalies.
 
 pub mod anomaly;
 pub mod clean;

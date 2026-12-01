@@ -17,6 +17,8 @@ use sutra_core::{
 };
 use sutra_types::{FormatInfo, NamedParam, Record, SourceStatus, StatsOverview, TemplateInfo};
 
+use crate::incidents::Incidents;
+
 const SAMPLES: usize = 5;
 const MINUTES: i64 = 60;
 /// Distinct values kept per param: values come from outside and must not grow without limit.
@@ -47,6 +49,7 @@ pub struct Template {
 
 #[derive(Default)]
 pub struct Registry {
+    pub incidents: Incidents,
     formats: RwLock<BTreeMap<String, Arc<Known>>>,
     sources: RwLock<BTreeMap<(String, String), SourceStatus>>,
     templates: RwLock<HashMap<String, Template>>,
@@ -333,8 +336,7 @@ impl Registry {
             formats: self.formats.read().unwrap().len() as u32,
             templates: self.templates.read().unwrap().len() as u32,
             redactions_total: self.redactions.load(Ordering::Relaxed),
-            // Incidents arrive with D10.
-            incidents_open: 0,
+            incidents_open: self.incidents.open() as u32,
             parse_rate: match observed {
                 0 => 0.0,
                 n => self.parsed.load(Ordering::Relaxed) as f64 / n as f64,

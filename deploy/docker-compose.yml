@@ -160,7 +160,7 @@ services:
     hostname: hadoop-01
     labels: { logsutra.collect: "true", logsutra.host: hadoop-01 }
     command: ["sh", "/replay.sh"]
-    environment: { HADOOP_RATE: "${HADOOP_RATE:-5}" }
+    environment: { HADOOP_RATE: "${HADOOP_RATE:-5}", HADOOP_SHUFFLE: "${HADOOP_SHUFFLE:-1}" }
     networks: [hadoop]
     volumes:
       - ../demo/hadoop/replay.sh:/replay.sh:ro,z

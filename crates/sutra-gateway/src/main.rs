@@ -1,6 +1,7 @@
 mod ai_worker;
 mod config;
 mod db;
+mod incidents;
 mod ingest;
 mod loki;
 mod pipeline;
@@ -80,6 +81,7 @@ async fn main() -> anyhow::Result<()> {
     let workers = [
         tokio::spawn(db::run(app.clone())),
         tokio::spawn(ai_worker::run(app.clone())),
+        tokio::spawn(incidents::run(app.clone())),
     ];
     let web = &app.config.web_dir;
     let spa = ServeDir::new(web).fallback(ServeFile::new(web.join("index.html")));
@@ -117,8 +119,8 @@ async fn main() -> anyhow::Result<()> {
     let early = tokio::time::timeout(Duration::from_secs(9), &mut drained).await;
     // Then together: a hung Postgres must not take the time that Loki needs.
     let store = async {
-        let [a, b] = workers.map(|w| tokio::time::timeout(Duration::from_secs(5), w));
-        let _ = tokio::join!(a, b);
+        let [a, b, c] = workers.map(|w| tokio::time::timeout(Duration::from_secs(5), w));
+        let _ = tokio::join!(a, b, c);
         if let Err(e) = db::flush(&app).await {
             tracing::error!("last write to postgres failed: {e:#}");
         }

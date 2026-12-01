@@ -458,6 +458,29 @@ async fn live_ends_when_the_process_stops() {
 }
 
 #[tokio::test]
+async fn incidents_are_real_without_fixtures() {
+    let app = app(false, "http://127.0.0.1:1");
+    let addr = start(&app).await;
+    assert_eq!(get_json(&app, addr, "/incidents").await, json!([]));
+    let event = sutra_core::anomaly::Event {
+        kind: sutra_types::AnomalyKind::Spike,
+        score: 5.0,
+        count: 12,
+        baseline: 1.0,
+    };
+    let r = record("ssh", "port 1 open");
+    let id = app.registry.incidents.report(&r, &[event], Utc::now());
+    let id = id.unwrap();
+    let all = get_json(&app, addr, "/incidents").await;
+    assert_eq!(
+        (&all[0]["id"], &all[0]["status"]),
+        (&json!(id), &json!("open"))
+    );
+    let one = get_json(&app, addr, &format!("/incidents/{id}")).await;
+    assert_eq!(one["facts"][0]["count"], 12);
+}
+
+#[tokio::test]
 async fn learned_format_and_template_fill_the_detail() {
     let app = app(false, "http://127.0.0.1:1");
     let m = Match {
