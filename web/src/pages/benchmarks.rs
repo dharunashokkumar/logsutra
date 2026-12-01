@@ -28,9 +28,7 @@ pub fn Page() -> impl IntoView {
                         <Card>
                             <p class="text-sm text-zinc-300">"Not measured yet."</p>
                             <p class="mt-1 text-sm text-zinc-400">
-                                "The numbers appear here after "
-                                <code class="font-mono text-cyan-300">"make eval bench"</code>
-                                " has run on the demo machine."
+                                "The numbers appear here once the benchmark run (D11) has been done on the demo machine; until then nothing on this page is a measurement."
                             </p>
                         </Card>
                     }
@@ -145,11 +143,11 @@ fn Method() -> impl IntoView {
                         " first."
                     </li>
                     <li>
-                        "Throughput: lines per second, one thread for both engines, the same file on the same machine, median of 5 runs. drain3 runs with depth 4 and similarity 0.4, the settings LogSutra's Drain uses."
+                        "Throughput: lines per second, one thread for both engines, the same file on the same machine, median of 5 runs. drain3 runs with depth 4, similarity 0.4 and at most 100 children, the settings LogSutra's Drain uses."
                     </li>
                     <li>
                         "Produced by " <code class="font-mono text-cyan-300">"make eval bench"</code>
-                        ". The machine, CPU and versions of each run are in "
+                        " (being built in D11). The machine, CPU and versions of each run are in "
                         <code class="font-mono">"docs/BENCHMARKS.md"</code> "."
                     </li>
                 </ul>
@@ -190,7 +188,7 @@ const NODES: [Node; 7] = [
         y: 70.0,
         w: 190.0,
         title: "Gateway (Rust)",
-        sub: "detect, mask, Drain, clean",
+        sub: "detect, parse, Drain templates",
         accent: true,
     },
     Node {
@@ -219,7 +217,7 @@ const NODES: [Node; 7] = [
     },
     Node {
         x: 640.0,
-        y: 120.0,
+        y: 190.0,
         w: 100.0,
         title: "Web app",
         sub: "REST + WebSocket",
@@ -227,15 +225,14 @@ const NODES: [Node; 7] = [
     },
 ];
 
-/// (x1, y1, x2, y2): Containers -> Alloy -> Gateway -> Loki -> Grafana, Gateway -> Postgres,
-/// Gateway -> Web app.
-const EDGES: [(f64, f64, f64, f64); 6] = [
+/// (x1, y1, x2, y2): Containers -> Alloy -> Gateway -> Loki -> Grafana, Gateway -> Postgres.
+/// Gateway -> Web app is a polyline in the view, routed below Postgres.
+const EDGES: [(f64, f64, f64, f64); 5] = [
     (120.0, 98.0, 148.0, 98.0),
     (250.0, 98.0, 278.0, 98.0),
     (470.0, 84.0, 498.0, 52.0),
     (610.0, 48.0, 638.0, 48.0),
     (470.0, 104.0, 498.0, 140.0),
-    (470.0, 116.0, 638.0, 176.0),
 ];
 
 /// The pipeline as an inline SVG. Text is real text, so it scales and can be read aloud.
@@ -276,10 +273,10 @@ fn Architecture() -> impl IntoView {
             <h2 class="mb-2 text-sm font-semibold text-zinc-200">"Architecture"</h2>
             <Card>
                 <svg
-                    viewBox="0 0 750 240"
+                    viewBox="0 0 750 250"
                     class="w-full max-w-4xl"
                     role="img"
-                    aria-label="Containers send logs through Alloy to the Rust gateway, which detects the format, masks, mines templates with Drain and cleans each line, then writes to Loki for Grafana and keeps templates in Postgres for the web app. An optional LLM only sees masked samples."
+                    aria-label="Containers send logs through Alloy to the Rust gateway, which detects the format, parses the header and mines templates with Drain, then writes to Loki for Grafana, keeps templates in Postgres, and serves the web app over REST and WebSocket. An optional LLM only sees masked samples."
                 >
                     <defs>
                         <marker id="bench-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
@@ -287,6 +284,7 @@ fn Architecture() -> impl IntoView {
                         </marker>
                     </defs>
                     {lines}
+                    <polyline points="470,118 488,118 488,218 638,218" fill="none" marker-end="url(#bench-arrow)" class="stroke-zinc-400" />
                     <line x1="375" y1="188" x2="375" y2="128" stroke-dasharray="4 3" marker-end="url(#bench-arrow)" class="stroke-zinc-500" />
                     {boxes}
                     <rect x="280" y="190" width="190" height="42" rx="6" stroke-dasharray="4 3" class="fill-zinc-950 stroke-zinc-600" />
@@ -298,7 +296,7 @@ fn Architecture() -> impl IntoView {
                     </text>
                 </svg>
                 <p class="mt-2 text-xs text-zinc-400">
-                    "Caddy publishes everything on :8080. The gateway runs inline and on-premises; the LLM endpoint can point at a local model."
+                    "Caddy publishes everything on :8080. The gateway runs inline and on-premises; the LLM endpoint can point at a local model. PII cleaning of stored lines is planned (D9) and not shown here."
                 </p>
             </Card>
         </section>
@@ -338,6 +336,9 @@ fn by_dataset(rows: Vec<ThroughputRow>) -> Vec<(String, Engines)> {
     groups
 }
 
+/// Speeds within 5% of each other are a tie: a run-to-run difference, not a win.
+const TIE: f64 = 0.05;
+
 /// Which engine was faster on one dataset, and by how much. `None` without both engines or
 /// without a positive measurement.
 fn verdict(engines: &[(String, f64)]) -> Option<(Tone, String)> {
@@ -346,7 +347,11 @@ fn verdict(engines: &[(String, f64)]) -> Option<(Tone, String)> {
     if !(ours > 0.0 && *theirs > 0.0) {
         return None;
     }
-    Some(if ours >= *theirs {
+    let ratio = ours / theirs;
+    if (1.0 - TIE..=1.0 + TIE).contains(&ratio) {
+        return Some((Tone::Neutral, format!("about as fast as {other}")));
+    }
+    Some(if ours > *theirs {
         (
             Tone::Good,
             format!("{OURS} {:.1}x faster than {other}", ours / theirs),
@@ -413,6 +418,17 @@ mod tests {
         let (tone, text) = verdict(&groups[1].1).unwrap();
         assert_eq!(tone, Tone::Good);
         assert_eq!(text, "logsutra 3.0x faster than drain3");
+    }
+
+    #[test]
+    fn a_tie_is_not_a_win() {
+        let (tone, text) = verdict(&[(OURS.into(), 100.0), ("drain3".into(), 100.0)]).unwrap();
+        assert_eq!(tone, Tone::Neutral);
+        assert_eq!(text, "about as fast as drain3");
+        let (tone, _) = verdict(&[(OURS.into(), 103.0), ("drain3".into(), 100.0)]).unwrap();
+        assert_eq!(tone, Tone::Neutral);
+        let (tone, _) = verdict(&[(OURS.into(), 120.0), ("drain3".into(), 100.0)]).unwrap();
+        assert_eq!(tone, Tone::Good);
     }
 
     #[test]
