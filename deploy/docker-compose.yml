@@ -87,6 +87,7 @@ services:
   alloy:
     image: grafana/alloy:v1.22.0
     command: ["run", "--storage.path=/var/lib/alloy", "--disable-reporting", "/etc/alloy/config.alloy"]
+    environment: { COMPOSE_PROJECT: "${COMPOSE_PROJECT_NAME}" }
     # Reads container logs through the Docker API. Root on the socket, so it is never exposed.
     user: root
     security_opt: ["label=disable"]
@@ -147,6 +148,7 @@ services:
     image: logsutra-demo-ssh
     profiles: [attack]
     command: ["sh", "/attack.sh"]
+    environment: { ATTACK_SECONDS: "${ATTACK_SECONDS:-30}", ATTACK_WORKERS: "${ATTACK_WORKERS:-4}" }
     networks: [ssh]
     init: true
     mem_limit: 64m
@@ -167,6 +169,38 @@ services:
     mem_limit: 32m
     logging: *logging
 
+  # Unseen sources (S3): started live in the demo with `make unseen`. Same image as above,
+  # so nothing is downloaded at the venue. They print to stdout and talk to nobody.
+  demo-groundstation:
+    image: alpine:3.22
+    profiles: [unseen]
+    hostname: groundstation-01
+    labels: { logsutra.collect: "true", logsutra.host: groundstation-01 }
+    command: ["sh", "/groundstation.sh"]
+    environment: { GS_RATE: "5" }
+    networks: [unseen]
+    volumes: ["../demo/unseen/groundstation.sh:/groundstation.sh:ro,z"]
+    restart: unless-stopped
+    init: true
+    mem_limit: 32m
+    logging: *logging
+
+  demo-zookeeper:
+    image: alpine:3.22
+    profiles: [unseen]
+    hostname: zookeeper-01
+    labels: { logsutra.collect: "true", logsutra.host: zookeeper-01 }
+    command: ["sh", "/zookeeper.sh"]
+    environment: { ZK_RATE: "3" }
+    networks: [unseen]
+    volumes:
+      - ../demo/unseen/zookeeper.sh:/zookeeper.sh:ro,z
+      - ../fixtures/loghub/Zookeeper_2k.log:/data/Zookeeper_2k.log:ro,z
+    restart: unless-stopped
+    init: true
+    mem_limit: 32m
+    logging: *logging
+
 volumes:
   postgres-data:
   loki-data:
@@ -176,3 +210,4 @@ volumes:
 networks:
   ssh: { internal: true }
   hadoop: { internal: true }
+  unseen: { internal: true }

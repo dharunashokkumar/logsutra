@@ -43,8 +43,8 @@ bench: ## Throughput against drain3 (D11)
 fixtures: ## Record LLM fixtures in live mode (S1)
 	@echo "not implemented yet (S1)"; exit 1
 
-attack: ## SSH password spray, 30 s
+attack: .env ## SSH password spray, 30 s
 	$(COMPOSE) --profile attack run --rm ssh-attacker
 
-unseen: ## Start the unseen sources (S3)
+unseen: .env ## Start the unseen sources (S3)
 	$(COMPOSE) --profile unseen up -d

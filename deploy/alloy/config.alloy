@@ -1,4 +1,5 @@
-// Collects only containers labelled logsutra.collect=true and pushes to the gateway.
+// Collects only containers of this compose project labelled logsutra.collect=true and pushes to
+// the gateway. A second copy of the stack on the same machine has another project name.
 logging {
   level = "warn"
 }
@@ -8,7 +9,7 @@ discovery.docker "demo" {
 
   filter {
     name   = "label"
-    values = ["logsutra.collect=true"]
+    values = ["logsutra.collect=true", "com.docker.compose.project=" + sys.env("COMPOSE_PROJECT")]
   }
   refresh_interval = "5s"
 }

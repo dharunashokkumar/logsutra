@@ -1,20 +1,26 @@
 {
-  "logql": "topk(5, sum by (src_ip) (count_over_time({service=\"demo-ssh\"} |= \"Failed password\" [10m])))",
-  "explanation": "Counts failed SSH password attempts per source address over the last 10 minutes and keeps the five highest.",
+  "logql": "topk(10, sum by (src_ip) (count_over_time({service=\"demo-ssh\"} | template_id=\"openssh:T0007\" [10m])))",
+  "explanation": "Counts failed SSH login attempts per source IP over the last 10 minutes and returns the top 10.",
   "rows": [
     {
-      "src_ip": "ip_7f3a9c",
+      "labels": {
+        "src_ip": "ip_7f3a9c"
+      },
       "value": 6904
     },
     {
-      "src_ip": "ip_19be02",
+      "labels": {
+        "src_ip": "ip_19be02"
+      },
       "value": 801
     },
     {
-      "src_ip": "ip_c04d51",
+      "labels": {
+        "src_ip": "ip_c04d51"
+      },
       "value": 417
     }
   ],
-  "answer": "ip_7f3a9c had by far the most failed SSH logins in the last 10 minutes, with 6,904 attempts. ip_19be02 (801) and ip_c04d51 (417) follow.",
+  "answer": "ip_7f3a9c had the most failed SSH logins in the last 10 minutes with 6,904 attempts. ip_19be02 followed with 801 attempts, and ip_c04d51 had 417 attempts.",
   "cached": false
 }

@@ -81,6 +81,11 @@ impl LlmClient {
         &self.cfg
     }
 
+    /// The cache and usage store, for features that cache per item (template names).
+    pub fn store(&self) -> &Arc<dyn LlmStore> {
+        &self.store
+    }
+
     /// What `GET /api/ai/usage` reports.
     pub async fn usage(&self) -> AiUsage {
         AiUsage {

@@ -1,0 +1,11 @@
+{
+  "logql": "sum by (service) (count_over_time({severity=~\"ERROR|FATAL\"} [1h]))",
+  "explanation": "Counts ERROR and FATAL lines per service over the last hour.",
+  "rows": [
+    { "labels": { "service": "demo-apache" }, "value": 412 },
+    { "labels": { "service": "demo-hadoop" }, "value": 57 },
+    { "labels": { "service": "demo-groundstation" }, "value": 21 }
+  ],
+  "answer": "demo-apache logged the most errors in the last hour, 412, mostly 500 responses. demo-hadoop had 57 and demo-groundstation 21.",
+  "cached": false
+}

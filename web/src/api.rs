@@ -50,8 +50,49 @@ pub async fn sources() -> Result<Vec<SourceStatus>, String> {
     get("/sources").await
 }
 
-pub async fn templates() -> Result<Vec<TemplateInfo>, String> {
-    get("/templates").await
+/// Server-side search (`q`, case-insensitive substring of the template) and sort.
+pub async fn templates(
+    q: String,
+    sort: TemplateSort,
+    limit: usize,
+) -> Result<Vec<TemplateInfo>, String> {
+    let sort = match sort {
+        TemplateSort::Count => "count",
+        TemplateSort::Recent => "recent",
+    };
+    get(&format!(
+        "/templates?q={}&sort={sort}&limit={limit}",
+        encode(&q)
+    ))
+    .await
+}
+
+/// Template ids contain `:`, so the id is encoded in the path.
+pub async fn template(id: String) -> Result<TemplateDetail, String> {
+    get(&format!("/templates/{}", encode(&id))).await
+}
+
+/// Percent-encoding like JavaScript's `encodeURIComponent`.
+pub fn encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 3);
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z'
+            | b'a'..=b'z'
+            | b'0'..=b'9'
+            | b'-'
+            | b'_'
+            | b'.'
+            | b'!'
+            | b'~'
+            | b'*'
+            | b'\''
+            | b'('
+            | b')' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
 }
 
 pub async fn incidents() -> Result<Vec<Incident>, String> {
@@ -66,10 +107,11 @@ pub async fn bench() -> Result<BenchReport, String> {
     get("/bench").await
 }
 
-pub async fn ask(question: String) -> Result<AskResponse, String> {
+/// `range` is a Loki-style duration back from now, such as `10m` or `24h`.
+pub async fn ask(question: String, range: String) -> Result<AskResponse, String> {
     let body = AskRequest {
         question,
-        range: "10m".into(),
+        range,
         context: AskContext::default(),
     };
     let req = Request::post("/api/ask")
@@ -103,6 +145,24 @@ pub async fn incident(id: String) -> Result<Incident, String> {
 /// `GET /logs`: records from Loki, newest first.
 pub async fn logs(query: LogQuery) -> Result<Vec<Record>, String> {
     get(&format!("/logs{}", log_query(&query))).await
+}
+
+/// True when Grafana answers under `/grafana/`, which it does only behind Caddy (`make up`).
+/// Under `trunk serve` that path returns the app's own HTML, which is not Grafana's JSON.
+pub async fn grafana_up() -> bool {
+    let check = async {
+        let res = Request::get("/grafana/api/health")
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        if !res.ok() {
+            return Err(format!("HTTP {}", res.status()));
+        }
+        res.json::<serde_json::Value>()
+            .await
+            .map_err(|e| e.to_string())
+    };
+    matches!(with_timeout(check).await, Ok(v) if v.get("database").is_some())
 }
 
 /// `POST` with a JSON body and the same timeout as `get`.
