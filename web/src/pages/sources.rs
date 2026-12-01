@@ -11,7 +11,7 @@ use sutra_types::{FormatInfo, FormatOrigin, LiveEvent, SourceState, SourceStatus
 use crate::{
     api,
     components::{
-        Badge, Card, CodeBlock, Column, DataTable, ErrorBox, LogLine, Segment, Title, Tone,
+        Badge, Card, CodeBlock, Column, DataTable, ErrorBox, Loading, LogLine, Segment, Title, Tone,
     },
 };
 
@@ -197,17 +197,6 @@ pub fn Page() -> impl IntoView {
                     Some(Ok(list)) => view! { <Formats list=list /> }.into_any(),
                 }}
             </section>
-        </div>
-    }
-}
-
-#[component]
-fn Loading() -> impl IntoView {
-    view! {
-        <div role="status" class="flex flex-col gap-2">
-            <span class="sr-only">"Loading"</span>
-            <div class="h-4 w-2/3 animate-pulse rounded bg-zinc-800"></div>
-            <div class="h-4 w-1/2 animate-pulse rounded bg-zinc-800"></div>
         </div>
     }
 }

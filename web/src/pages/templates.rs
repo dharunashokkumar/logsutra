@@ -6,7 +6,7 @@ use sutra_types::{TemplateDetail, TemplateInfo, TemplateSort};
 
 use crate::{
     api,
-    components::{Card, ErrorBox, Title},
+    components::{Card, ErrorBox, Loading, Title},
 };
 
 /// Typing waits this long before the search goes out, so a word is one request, not one per key.
@@ -53,7 +53,7 @@ pub fn Page() -> impl IntoView {
     on_cleanup(move || escape.remove());
 
     let table = move || match list.get() {
-        None => view! { <p class="animate-pulse text-zinc-500">"Loading"</p> }.into_any(),
+        None => view! { <Loading /> }.into_any(),
         Some(Err(e)) => view! { <ErrorBox message=e /> }.into_any(),
         Some(Ok(all)) if all.is_empty() => {
             view! { <p class="text-sm text-zinc-500">"No template matches."</p> }.into_any()
@@ -143,7 +143,7 @@ fn Row(
 fn Drawer(id: String, close: impl Fn() + Copy + Send + Sync + 'static) -> impl IntoView {
     let detail = LocalResource::new(move || api::template(id.clone()));
     let body = move || match detail.get() {
-        None => view! { <p class="animate-pulse text-zinc-500">"Loading"</p> }.into_any(),
+        None => view! { <Loading /> }.into_any(),
         Some(Err(e)) => view! { <ErrorBox message=e /> }.into_any(),
         Some(Ok(d)) => view! { <Detail d=d /> }.into_any(),
     };
