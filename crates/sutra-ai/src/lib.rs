@@ -9,6 +9,7 @@ pub mod extract;
 pub mod learner;
 pub mod limiter;
 pub mod mock;
+pub mod namer;
 pub mod store;
 
 pub use client::{ChatRequest, LlmClient, LlmReply, cache_key};
@@ -17,6 +18,7 @@ pub use extract::extract_json;
 pub use learner::LlmFormatLearner;
 pub use limiter::RateLimiter;
 pub use mock::MockAi;
+pub use namer::LlmTemplateNamer;
 pub use store::{LlmStore, MemoryStore};
 
 #[derive(Debug, thiserror::Error)]
