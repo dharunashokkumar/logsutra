@@ -77,8 +77,9 @@ Used by `TemplateNamer` (`namer.rs`) for new templates, in batches.
   in `<<<TEMPLATES … TEMPLATES>>>`.
 - **Out**: `{"templates": [{"id": "t1", "params": [{"name": "src_ip", "sensitive": true}, …]}]}`.
 - **The prompt says**: exactly one name per `<*>`, in order; snake_case, at most 32 characters,
-  unique; name from the words around the slot; what counts as sensitive. Examples: an SSH failed
-  password and HDFS block template, and an Apache request and operator session template.
+  preferably unique; exactly `slots` entries; name from the words around the slot; what counts
+  as sensitive. Examples (with the `slots` key): an SSH failed password and HDFS block
+  template, and an Apache request and operator session template.
 - **Checked in Rust, per template**: the count matches the `<*>` and names are snake_case. A
   repeated name is accepted: the gateway's `check_names` renames it `_2`, `_3`. The templates
   that fail are asked again, alone, with the reason. A reply with no JSON at all (or the wrong
@@ -86,9 +87,12 @@ Used by `TemplateNamer` (`namer.rs`) for new templates, in batches.
   `param_1..n` with **every slot sensitive**, and that fallback is **not cached**; the gateway
   stops asking after two failures.
 - **Cache**: forever, per template text, only for names that passed the check. A repeated
-  template costs nothing, and a template that generalizes (a different number of `<*>`) is new
-  text, so it is named again. The namer reaches the cache through `LlmClient::cache_get` /
-  `cache_put`; the daily call counter is not exposed.
+  template whose names are cached costs nothing; one that fell back is asked again on the next
+  call. A template that generalizes (a different number of `<*>`) is new text, so it is named
+  again. The client's prompt cache only keeps a reply in which every template passed, so a
+  partly bad reply is never replayed. A cached `param_1..n` from an older version is ignored.
+  The namer reaches the cache through `LlmClient::cache_get` and the crate-only `cache_put`;
+  the daily call counter is not exposed.
 - **Cost**: 1 call per 25 new templates, plus at most 1 retry.
 
 ## 3. Asking the logs: `ask_query.md` and `ask_answer.md`

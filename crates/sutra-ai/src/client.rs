@@ -87,7 +87,8 @@ impl LlmClient {
         self.store.cache_get(key).await
     }
 
-    pub async fn cache_put(&self, key: &str, value: &str) {
+    /// Crate-only: a write could plant an unchecked reply under a prompt cache key.
+    pub(crate) async fn cache_put(&self, key: &str, value: &str) {
         self.store.cache_put(key, value).await
     }
 

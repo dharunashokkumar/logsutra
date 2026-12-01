@@ -5,10 +5,17 @@
 //! so it is named again. Up to 25 templates go in one call. Each template is checked on its own;
 //! the ones that fail get one more call with the reasons. A template that fails twice gets
 //! `param_1..n`, every slot marked sensitive, and is **not** cached: a bad reply from a free
-//! model never leaves permanent names. The gateway stops asking after two failures, so this
+//! model never leaves cached names. The gateway stops asking after two failures, so this
 //! does not burn quota.
+//!
+//! The client caches whole replies by prompt. Only a reply in which **every** template passed
+//! goes into that cache, so a partly bad reply is never replayed: the same batch later reaches
+//! the server again.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+};
 
 use async_trait::async_trait;
 use serde::Deserialize;
@@ -36,6 +43,10 @@ impl LlmTemplateNamer {
         let hit = self.client.cache_get(&names_key(template)).await?;
         let params: Vec<NamedParam> = serde_json::from_str(&hit).ok()?;
         check_params(template, &params).ok()?;
+        // Older versions cached their `param_1..n` fallback as not sensitive. Ask again.
+        if is_fallback(&params) {
+            return None;
+        }
         Some(params)
     }
 
@@ -61,30 +72,40 @@ impl LlmTemplateNamer {
                 user: user_prompt(&todo),
                 json_mode: true,
             };
-            let reply = match self
-                .client
-                .complete_checked(&chat, |v| parse_reply(v).map(|_| ()))
-                .await
-            {
-                Ok(reply) => reply,
+            // The check sees every reply (cached or new) and fails unless every template
+            // passed, so only fully good replies are cached. The verdicts of the last reply it
+            // saw are kept, so a partly good reply still names the templates that passed.
+            let templates: Vec<&str> = todo.iter().map(|(t, _)| *t).collect();
+            let last = Mutex::new(None);
+            let check = |v: &Value| {
+                *last.lock().expect("not poisoned") = None;
+                let verdicts = judge(&templates, v)?;
+                let failed = verdicts.iter().filter(|r| r.is_err()).count();
+                *last.lock().expect("not poisoned") = Some(verdicts);
+                match failed {
+                    0 => Ok(()),
+                    n => Err(format!("{n} templates were rejected")),
+                }
+            };
+            let result = self.client.complete_checked(&chat, check).await;
+            let partial = last.lock().expect("not poisoned").take();
+            let verdicts = match (result, partial) {
+                (Ok(reply), _) => judge(&templates, &reply.value).map_err(AiError::BadResponse)?,
+                // Some templates failed: use the verdicts of that reply.
+                (Err(AiError::Validation(_)), Some(verdicts)) => verdicts,
                 // The whole reply had the wrong shape, or no model gave JSON: a failed round
                 // for every template.
-                Err(AiError::Validation(e) | AiError::BadResponse(e)) => {
+                (Err(AiError::Validation(e) | AiError::BadResponse(e)), _) => {
                     todo = todo
                         .into_iter()
                         .map(|(t, _)| (t, Some(e.clone())))
                         .collect();
                     continue;
                 }
-                Err(e) => return Err(e),
+                (Err(e), _) => return Err(e),
             };
-            let answers = parse_reply(&reply.value).map_err(AiError::BadResponse)?;
             let mut again = Vec::new();
-            for (i, (template, _)) in todo.iter().enumerate() {
-                let answer = answers
-                    .get(&local_id(i))
-                    .ok_or_else(|| "no entry for this template".to_string())
-                    .and_then(|params| check_params(template, params).map(|()| params.clone()));
+            for ((template, _), answer) in todo.iter().zip(verdicts) {
                 match answer {
                     Ok(params) => {
                         self.remember(template, &params).await;
@@ -193,6 +214,34 @@ fn parse_reply(value: &Value) -> Result<BTreeMap<String, Vec<NamedParam>>, Strin
         .into_iter()
         .map(|e| (e.id, e.params))
         .collect())
+}
+
+/// The checked names for each of `templates` (in order) in a reply, or why the reply as a whole
+/// is unusable.
+fn judge(
+    templates: &[&str],
+    value: &Value,
+) -> Result<Vec<Result<Vec<NamedParam>, String>>, String> {
+    let answers = parse_reply(value)?;
+    Ok(templates
+        .iter()
+        .enumerate()
+        .map(|(i, template)| {
+            let params = answers
+                .get(&local_id(i))
+                .ok_or_else(|| "no entry for this template".to_string())?;
+            check_params(template, params)?;
+            Ok(params.clone())
+        })
+        .collect())
+}
+
+/// `param_1..n` in order: what the fallback looks like.
+fn is_fallback(params: &[NamedParam]) -> bool {
+    params
+        .iter()
+        .enumerate()
+        .all(|(i, p)| p.name == format!("param_{}", i + 1))
 }
 
 /// Exactly one snake_case name per `<*>`. A repeated name is fine: the gateway's
