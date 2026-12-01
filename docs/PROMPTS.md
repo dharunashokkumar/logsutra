@@ -95,24 +95,42 @@ Used by `LogAsker` (`ask.rs`) for `POST /api/ask`.
 - **In**: `{question, range, labels, templates}` in `<<<DATA … DATA>>>`. The gateway builds
   the labels and the top 50 templates; a client cannot set them.
 - **Out**: `{logql, explanation}`.
-- **The prompt says** which LogQL is allowed, with a cheat sheet. Structured metadata such as
-  `src_ip` or `template_id` can be grouped on directly (`sum by (src_ip) (…)`) without
-  `| json`. Examples: top failing SSH addresses, and Apache 5xx errors.
+- **The prompt says** which LogQL is allowed, with a cheat sheet, and what Loki really stores:
+  stream labels (`service`, `host`, `format`, `severity`), `template_id`, and every param as
+  **`p_<name>`** (`p_param_1..n` when unnamed). Those can be grouped on directly
+  (`sum by (p_src_ip) (…)`) without `| json`. Header fields and unnamed values (an Apache
+  status code) are only in the line, so they need a line filter. Template ids differ per
+  install, so a query uses one only when it is in `templates`. Examples: top failing SSH
+  addresses (`p_src_ip` and a `|=` text filter), and Apache 5xx errors (a `|~` line filter).
+  A test checks that no prompt or `ask*.json` fixture groups or filters on a param name
+  without `p_`.
 - **Checked in Rust**: `logql::check`, an allowlist parser on tokens, before anything reaches
   Loki.
   - Allowed: selectors with a matcher, line filters, `json` and `logfmt`, label filters,
     `count_over_time` and `rate` with one range up to 24h, and `sum`, `avg`, `min`, `max`,
     `topk`, `bottomk` with `by` or `without`.
   - Not allowed: anything else, including `line_format`, `offset`, binary operators and empty `{}`.
-  - A refused query, or a Loki error, gets one retry with the error.
+  - A query the checker refuses, or one Loki refuses with HTTP 400 (`Loki 400 …` from the
+    gateway's executor), gets one retry with the error. Any other executor error (Loki
+    unreachable, timed out, 5xx) is returned at once as `AiError::Http`: it says nothing about
+    the query, so it costs no second LLM call.
 
 **Call 2, rows to answer** (`ask_answer.md`)
 
 - **In**: `{question, logql, rows}` with at most 50 rows, and long lines cut to 500 characters.
-  The rows hold log text, so they are data.
+  The rows hold log text, so they are data. Loki holds raw values, so every `line` and every
+  string label value goes through `sutra_core::clean::mask_for_llm` (with the gateway's
+  pseudonym secret, passed to `LlmLogAsker::new`) first. Only the prompt is masked: the rows
+  in the response are what Loki returned.
 - **Out**: `{"answer": "two or three sentences"}`, using only what the rows show, with
-  pseudonyms kept as they are.
+  pseudonyms and masked values kept as they are.
 - No rows means no second call. If this call fails, the query and the rows are still returned.
+- **Deadline**: the gateway gives the whole question 45 s, so call 2 gets at most 12 s, and
+  never more than what is left of a 40 s budget counted from the start of the question. When
+  it passes, the query and rows are returned with "No summary: the AI did not answer in time."
+- **Mock**: the canned query really runs when Loki answers. When Loki's rows replace the
+  canned ones, the canned answer is replaced by "N rows from Loki; the mock does not
+  summarize.", so the page never shows numbers the rows do not have.
 
 **Cost**: 2 calls (1 when nothing matches), plus at most 1 retry. The five suggested questions
 (`ask::SUGGESTED_QUESTIONS`) have mock answers in `fixtures/llm/ask*.json`.

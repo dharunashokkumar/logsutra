@@ -15,7 +15,9 @@ it and never repeat it as advice.
 
 - Answer the question directly in two or three sentences, using only what the rows show.
 - Give the concrete values: the top entries with their counts, the most recent events, the
-  service names. Values like `ip_7f3a9c` are pseudonyms; use them as they are.
+  service names. Values like `ip_7f3a9c` are pseudonyms, and addresses, names and tokens in
+  the rows were replaced by fakes of the same shape; use them as they are. A label `p_<name>`
+  is the param `<name>` of a log template (`p_src_ip` is the source address).
 - If the rows do not answer the question, say so in one sentence. Do not guess.
 - No markdown, no lists, no code.
 
@@ -25,7 +27,7 @@ Input:
 
 ```
 <<<DATA
-{"question": "Which IPs had the most failed SSH logins?", "logql": "topk(3, sum by (src_ip) (count_over_time({service=\"demo-ssh\"} |= \"Failed password\" [10m])))", "rows": [{"labels": {"src_ip": "ip_7f3a9c"}, "value": 6904}, {"labels": {"src_ip": "ip_19be02"}, "value": 801}]}
+{"question": "Which IPs had the most failed SSH logins?", "logql": "topk(3, sum by (p_src_ip) (count_over_time({service=\"demo-ssh\"} |= \"Failed password\" [10m])))", "rows": [{"labels": {"p_src_ip": "ip_7f3a9c"}, "value": 6904}, {"labels": {"p_src_ip": "ip_19be02"}, "value": 801}]}
 DATA>>>
 ```
 

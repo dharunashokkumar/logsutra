@@ -1,22 +1,22 @@
 {
-  "logql": "topk(10, sum by (src_ip) (count_over_time({service=\"demo-ssh\"} | template_id=\"openssh:T0007\" [10m])))",
+  "logql": "topk(10, sum by (p_src_ip) (count_over_time({service=\"demo-ssh\"} |= \"Failed password\" [10m])))",
   "explanation": "Counts failed SSH login attempts per source IP over the last 10 minutes and returns the top 10.",
   "rows": [
     {
       "labels": {
-        "src_ip": "ip_7f3a9c"
+        "p_src_ip": "ip_7f3a9c"
       },
       "value": 6904
     },
     {
       "labels": {
-        "src_ip": "ip_19be02"
+        "p_src_ip": "ip_19be02"
       },
       "value": 801
     },
     {
       "labels": {
-        "src_ip": "ip_c04d51"
+        "p_src_ip": "ip_c04d51"
       },
       "value": 417
     }

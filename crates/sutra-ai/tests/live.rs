@@ -287,7 +287,7 @@ async fn record_fixtures_live() {
     println!("({} calls so far)", used().await);
 
     // 4. Two suggested questions, answered from the demo rows of their fixtures.
-    let asker = LlmLogAsker::new(client.clone());
+    let asker = LlmLogAsker::new(client.clone(), SECRET);
     for (i, fixture) in [(0, "ask"), (2, "ask_3")]
         .into_iter()
         .filter(|_| wanted("ask"))
