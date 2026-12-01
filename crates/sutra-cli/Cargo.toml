@@ -8,8 +8,10 @@ description = "Parse files to JSON/CSV, score against LogHub, benchmark."
 
 [dependencies]
 sutra-core.workspace = true
+sutra-types.workspace = true
 anyhow.workspace = true
 chrono.workspace = true
 clap.workspace = true
 csv.workspace = true
+serde.workspace = true
 serde_json.workspace = true

@@ -3257,8 +3257,10 @@ dependencies = [
  "chrono",
  "clap",
  "csv",
+ "serde",
  "serde_json",
  "sutra-core",
+ "sutra-types",
 ]
 
 [[package]]

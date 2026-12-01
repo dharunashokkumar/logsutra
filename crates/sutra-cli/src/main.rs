@@ -1,19 +1,25 @@
-//! `sutra`: parse files, score against LogHub, benchmark. Phase 0 has the generic parser only;
-//! D11 adds `eval` and `bench`.
+//! `sutra`: parse files, score against LogHub, benchmark.
+
+mod bench;
+mod eval;
+mod parse;
 
 use std::{
-    collections::BTreeSet,
-    fs::File,
-    io::{self, BufRead, BufReader, Write},
-    path::PathBuf,
+    fs,
+    path::{Path, PathBuf},
 };
 
-use anyhow::{Context, bail};
-use clap::{Parser, Subcommand, ValueEnum};
+use anyhow::{Context, anyhow};
+use chrono::{DateTime, Utc};
+use clap::{Parser, Subcommand};
 use sutra_core::{
-    drain::{Drain, DrainConfig},
-    generic_record,
+    clean::{CleanMode, Cleaner},
+    format::{self, Format},
 };
+use sutra_types::BenchReport;
+
+const REPORT: &str = "fixtures/api/bench.json";
+const LOGHUB: &str = "fixtures/loghub";
 
 #[derive(Parser)]
 #[command(name = "sutra", version, about = "LogSutra command line")]
@@ -22,87 +28,131 @@ struct Cli {
     cmd: Cmd,
 }
 
-#[derive(Clone, Copy, ValueEnum)]
-enum Out {
-    Json,
-    Csv,
-}
-
 #[derive(Subcommand)]
 enum Cmd {
     /// Parse a log file to JSON lines or CSV on stdout; the summary goes to stderr.
     Parse {
         file: PathBuf,
         #[arg(long, value_enum, default_value = "json")]
-        out: Out,
+        out: parse::Out,
         #[arg(long, default_value = "file")]
         service: String,
+        /// Holds `builtin/` and `learned/`.
+        #[arg(long, default_value = "formats")]
+        formats: PathBuf,
+        /// off, redact or pseudonymize.
+        #[arg(long, default_value = "pseudonymize")]
+        clean: CleanMode,
     },
-    /// Score against LogHub ground truth (D11).
-    Eval,
-    /// Measure throughput against drain3 (D11).
-    Bench,
+    /// Score against LogHub ground truth and write the result into the report.
+    Eval {
+        #[arg(long, default_value = REPORT)]
+        report: PathBuf,
+        #[arg(long, default_value = LOGHUB)]
+        data: PathBuf,
+    },
+    /// Measure lines per second and write the result into the report.
+    Bench {
+        #[arg(long, default_value = REPORT)]
+        report: PathBuf,
+        #[arg(long, default_value = LOGHUB)]
+        data: PathBuf,
+        #[arg(long, default_value = "formats")]
+        formats: PathBuf,
+        /// The median of these counts.
+        #[arg(long, default_value_t = 5)]
+        runs: usize,
+        /// Lines per run.
+        #[arg(long, default_value_t = 100_000)]
+        lines: usize,
+        /// Command that measures another engine, see bench/drain3_bench.py.
+        #[arg(long)]
+        other: Option<String>,
+    },
 }
 
 fn main() -> anyhow::Result<()> {
     match Cli::parse().cmd {
-        Cmd::Parse { file, out, service } => parse(file, out, &service),
-        Cmd::Eval => bail!("eval is not implemented yet (D11)"),
-        Cmd::Bench => bail!("bench is not implemented yet (D11)"),
+        Cmd::Parse {
+            file,
+            out,
+            service,
+            formats,
+            clean,
+        } => {
+            let secret = std::env::var("SUTRA_PSEUDONYM_SECRET").ok();
+            let secret = secret.filter(|s| !s.is_empty());
+            let cleaner = Cleaner::new(clean, secret.unwrap_or_else(|| "change-me".to_owned()));
+            parse::run(&file, out, &service, load_formats(&formats)?, &cleaner)
+        }
+        Cmd::Eval { report, data } => {
+            let accuracy = eval::accuracy(&data)?;
+            for a in &accuracy {
+                println!(
+                    "{:<10} GA {:.4}  PA {:.4}",
+                    a.dataset, a.grouping_accuracy, a.parsing_accuracy
+                );
+            }
+            update(&report, |r| r.accuracy = accuracy)
+        }
+        Cmd::Bench {
+            report,
+            data,
+            formats,
+            runs,
+            lines,
+            other,
+        } => {
+            let mut rows = bench::ours(&data, &load_formats(&formats)?, runs, lines)?;
+            match other {
+                Some(command) => rows.extend(bench::other(&command, &data, runs, lines)?),
+                None => eprintln!("no --other engine given, measured LogSutra only"),
+            }
+            for r in &rows {
+                println!(
+                    "{:<10} {:>9.0} lines/s  {}",
+                    r.dataset, r.lines_per_sec, r.engine
+                );
+            }
+            update(&report, |r| r.throughput = rows)
+        }
     }
 }
 
-fn parse(file: PathBuf, out: Out, service: &str) -> anyhow::Result<()> {
-    let input = BufReader::new(File::open(&file).with_context(|| file.display().to_string())?);
-    let mut drain = Drain::new("unknown", DrainConfig::default());
-    let now = chrono::Utc::now();
-    let mut lines = 0u64;
-    let mut seen = BTreeSet::new();
-    let stdout = io::stdout().lock();
-    let mut json = io::BufWriter::new(stdout);
-    let mut csv = csv::Writer::from_writer(Vec::new());
-    csv.write_record([
-        "ts",
-        "service",
-        "host",
-        "format",
-        "severity",
-        "template_id",
-        "template",
-        "message",
-        "params_json",
-        "fields_json",
-    ])?;
-    for line in input.split(b'\n') {
-        let line = line?;
-        let text = String::from_utf8_lossy(&line);
-        let text = text.trim_end_matches('\r');
-        if text.is_empty() {
-            continue;
-        }
-        let r = generic_record(&mut drain, service, "-", now, text);
-        lines += 1;
-        seen.insert(r.template_id.clone());
-        match out {
-            Out::Json => writeln!(json, "{}", serde_json::to_string(&r)?)?,
-            Out::Csv => csv.write_record([
-                r.ts.to_rfc3339().as_str(),
-                &r.source.service,
-                &r.source.host,
-                &r.source.format,
-                r.severity.as_str(),
-                &r.template_id,
-                &r.template,
-                &r.message,
-                &serde_json::to_string(&r.params)?,
-                &serde_json::to_string(&r.fields)?,
-            ])?,
-        }
+fn load_formats(dir: &Path) -> anyhow::Result<Vec<Format>> {
+    let mut formats = format::load_dir(&dir.join("builtin"))?;
+    let learned = dir.join("learned");
+    if learned.is_dir() {
+        formats.extend(format::load_dir(&learned)?);
     }
-    if matches!(out, Out::Csv) {
-        json.write_all(&csv.into_inner()?)?;
+    Ok(formats)
+}
+
+/// Changes one half of the report. It stays a placeholder until both halves were measured.
+fn update(path: &Path, change: impl FnOnce(&mut BenchReport)) -> anyhow::Result<()> {
+    let name = || path.display().to_string();
+    let text = fs::read_to_string(path).unwrap_or_default();
+    let measured = serde_json::from_str::<BenchReport>(&text).ok();
+    let mut report = measured.unwrap_or(BenchReport {
+        generated_at: DateTime::<Utc>::UNIX_EPOCH,
+        placeholder: true,
+        accuracy: Vec::new(),
+        throughput: Vec::new(),
+    });
+    // All zeros is the placeholder that came with the repo.
+    if report.accuracy.iter().all(|a| a.grouping_accuracy == 0.0) {
+        report.accuracy.clear();
     }
-    json.flush()?;
-    eprintln!("{lines} lines, {} templates (generic parser)", seen.len());
-    Ok(())
+    if report.throughput.iter().all(|t| t.lines_per_sec == 0.0) {
+        report.throughput.clear();
+    }
+    change(&mut report);
+    report.generated_at = Utc::now();
+    report.placeholder = report.accuracy.is_empty() || report.throughput.is_empty();
+    let parent = path
+        .parent()
+        .ok_or_else(|| anyhow!("{} is no file", name()))?;
+    fs::create_dir_all(parent).with_context(name)?;
+    let text = serde_json::to_string_pretty(&report)? + "\n";
+    fs::write(path, text).with_context(name)
 }

@@ -34,11 +34,14 @@ lint: ## rustfmt check and clippy for backend and web
 test: ## Run the tests
 	cargo test --locked
 
-eval: ## Score against LogHub (D11)
-	cargo run --release -p sutra-cli -- eval
+eval: ## Score against LogHub, into fixtures/api/bench.json
+	cargo run --release --locked -p sutra-cli -- eval
 
-bench: ## Throughput against drain3 (D11)
-	cargo run --release -p sutra-cli -- bench
+# Needs uv (https://docs.astral.sh/uv/), which downloads the pinned drain3 once.
+DRAIN3 := uv run --no-project --quiet --python 3.12 --with drain3==0.9.11 python -I crates/sutra-cli/bench/drain3_bench.py
+
+bench: ## Throughput against Python drain3, into fixtures/api/bench.json
+	cargo run --release --locked -p sutra-cli -- bench --other "$(DRAIN3)"
 
 fixtures: ## Record LLM fixtures in live mode (S1)
 	@echo "not implemented yet (S1)"; exit 1
