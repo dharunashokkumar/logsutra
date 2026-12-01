@@ -81,9 +81,15 @@ impl LlmClient {
         &self.cfg
     }
 
-    /// The cache and usage store, for features that cache per item (template names).
-    pub fn store(&self) -> &Arc<dyn LlmStore> {
-        &self.store
+    /// A cached value, for features that cache per item (template names). Only the cache is
+    /// offered: the daily call counter stays inside the client.
+    pub async fn cache_get(&self, key: &str) -> Option<String> {
+        self.store.cache_get(key).await
+    }
+
+    /// Crate-only: a write could plant an unchecked reply under a prompt cache key.
+    pub(crate) async fn cache_put(&self, key: &str, value: &str) {
+        self.store.cache_put(key, value).await
     }
 
     /// What `GET /api/ai/usage` reports.

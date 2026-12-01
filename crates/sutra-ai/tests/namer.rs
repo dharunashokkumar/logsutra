@@ -120,16 +120,20 @@ async fn a_generalized_template_is_named_again() {
 }
 
 #[tokio::test]
-async fn bad_names_are_retried_once_then_fall_back_and_stick() {
-    // t1 is fine; t2 has the wrong count. The retry sends only t2, which fails again.
+async fn bad_names_are_retried_once_then_fall_back_without_caching() {
+    // t1 is fine; t2 has the wrong count. The retry sends only t2, which fails again. The
+    // third reply is good, for the later call.
     let (n, f, _) = namer(vec![
         reply(&[&["user", "src_ip", "port"], &["block_id"]]),
-        reply(&[&["block_id", "block_id"]]),
+        reply(&[&["block_id"]]),
+        reply(&[&["block_id", "size_bytes"]]),
     ])
     .await;
     let out = n.name(vec![t("a", SSH), t("b", BLOCK)]).await.unwrap();
     assert_eq!(names(&out[0]), ["user", "src_ip", "port"]);
     assert_eq!(names(&out[1]), ["param_1", "param_2"]);
+    // Nothing is known about the slots, so every one counts as sensitive.
+    assert!(out[1].params.iter().all(|p| p.sensitive));
     assert_eq!(
         sent(&f),
         [
@@ -142,22 +146,90 @@ async fn bad_names_are_retried_once_then_fall_back_and_stick() {
         .unwrap()
         .to_string();
     assert!(retry.contains("t1: 1 names for 2"), "{retry}");
-    // The fallback is cached: no third call.
+    // The fallback was not cached: a later call asks the server again and gets real names.
     let again = n.name(vec![t("b", BLOCK)]).await.unwrap();
-    assert_eq!(names(&again[0]), ["param_1", "param_2"]);
-    assert_eq!(f.hits(), 2);
+    assert_eq!(f.hits(), 3);
+    assert_eq!(names(&again[0]), ["block_id", "size_bytes"]);
+    // And those are cached.
+    n.name(vec![t("b", BLOCK)]).await.unwrap();
+    assert_eq!(f.hits(), 3);
 }
 
 #[tokio::test]
-async fn invalid_and_duplicate_names_fall_back() {
-    let (n, _f, _) = namer(vec![
-        reply(&[&["User Name", "src_ip", "port"], &["size", "size"]]),
-        reply(&[&["user", "Src-IP", "port"], &["size", "size"]]),
+async fn the_same_batch_after_a_fallback_reaches_the_server_again() {
+    // Both rounds name BLOCK with the wrong count. The replies have the right shape, so a
+    // prompt cache that only checked the shape would replay them on the next call.
+    let (n, f, _) = namer(vec![
+        reply(&[&["block_id"]]),
+        reply(&[&["block_id"]]),
+        reply(&[&["block_id", "size_bytes"]]),
     ])
     .await;
-    let out = n.name(vec![t("a", SSH), t("b", BLOCK)]).await.unwrap();
+    let out = n.name(vec![t("b", BLOCK)]).await.unwrap();
+    assert_eq!(names(&out[0]), ["param_1", "param_2"]);
+    assert_eq!(f.hits(), 2);
+    // Exactly the same prompt as the first round: it must not come from the cache.
+    let again = n.name(vec![t("b", BLOCK)]).await.unwrap();
+    assert_eq!(f.hits(), 3);
+    assert_eq!(names(&again[0]), ["block_id", "size_bytes"]);
+}
+
+#[tokio::test]
+async fn a_fallback_cached_by_an_older_version_is_asked_again() {
+    let (base, f) = fake(
+        vec![reply(&[&["block_id", "size_bytes"]])],
+        Reply::Status(500),
+    )
+    .await;
+    let store = Arc::new(sutra_ai::MemoryStore::default());
+    let c = Arc::new(LlmClient::new(config(&base, &["m1"]), store.clone()).unwrap());
+    let legacy = json!([
+        {"name": "param_1", "sensitive": false},
+        {"name": "param_2", "sensitive": false}
+    ]);
+    sutra_ai::LlmStore::cache_put(
+        store.as_ref(),
+        &format!("names:v1:{}", sha_hex(BLOCK)),
+        &legacy.to_string(),
+    )
+    .await;
+    let out = LlmTemplateNamer::new(c)
+        .name(vec![t("b", BLOCK)])
+        .await
+        .unwrap();
+    assert_eq!(f.hits(), 1);
+    assert_eq!(names(&out[0]), ["block_id", "size_bytes"]);
+}
+
+#[tokio::test]
+async fn invalid_names_fall_back() {
+    let (n, _f, _) = namer(vec![
+        reply(&[&["User Name", "src_ip", "port"]]),
+        reply(&[&["user", "Src-IP", "port"]]),
+    ])
+    .await;
+    let out = n.name(vec![t("a", SSH)]).await.unwrap();
     assert_eq!(names(&out[0]), ["param_1", "param_2", "param_3"]);
-    assert_eq!(names(&out[1]), ["param_1", "param_2"]);
+}
+
+#[tokio::test]
+async fn a_repeated_name_is_accepted_in_one_call() {
+    let (n, f, _) = namer(vec![reply(&[&["size", "size"]])]).await;
+    let out = n.name(vec![t("b", BLOCK)]).await.unwrap();
+    assert_eq!(f.hits(), 1);
+    assert_eq!(names(&out[0]), ["size", "size"]);
+}
+
+#[tokio::test]
+async fn a_reply_without_json_gets_a_second_round() {
+    let (n, f, _) = namer(vec![
+        Reply::Content("Sure! Here are some names: user, src_ip, port."),
+        reply(&[&["user", "src_ip", "port"]]),
+    ])
+    .await;
+    let out = n.name(vec![t("a", SSH)]).await.unwrap();
+    assert_eq!(f.hits(), 2);
+    assert_eq!(names(&out[0]), ["user", "src_ip", "port"]);
 }
 
 #[tokio::test]
@@ -209,7 +281,7 @@ async fn server_failure_is_an_error_and_nothing_is_cached() {
     let mut keys = 0;
     for tpl in [SSH] {
         let key = format!("names:v1:{}", sha_hex(tpl));
-        keys += c.store().cache_get(&key).await.is_some() as usize;
+        keys += c.cache_get(&key).await.is_some() as usize;
     }
     assert_eq!(keys, 0);
 }
