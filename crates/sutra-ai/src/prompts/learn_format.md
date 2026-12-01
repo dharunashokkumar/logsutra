@@ -32,11 +32,13 @@ samples were already replaced by fake values of the same shape.
 - It must match at least 80% of the sample lines, from the start of the line to the end: start
   with `^`, end with `$`, and put any `|` alternation inside a group. A pattern that matches any
   line, such as `^(?P<content>.*)$`, is rejected.
-- It must match only this format. It is checked against lines of other formats (syslog/sshd,
-  Apache, Hadoop, ZooKeeper, JSON, pipe-separated telemetry, plain prose), and a pattern such as
-  `^(?P<a>\S+) (?P<content>.*)$` or `^(?P<a>.{3})(?P<content>.*)$` that also matches those is
-  rejected. Spell out the fixed parts: literal words and separators, and the shape of each
-  header field.
+- It must not be general enough to match other formats. It is checked against lines of other
+  formats (syslog/sshd, Apache, Hadoop, ZooKeeper, JSON, pipe-separated telemetry, plain
+  prose; a kind the samples themselves look like is skipped). Matching lines of two or more
+  of them is rejected, as with `^(?P<a>\S+) (?P<content>.*)$` or
+  `^(?P<a>.{3})(?P<content>.*)$`. One close look-alike is tolerated, so do not distort the
+  pattern to avoid it. Spell out the fixed parts: literal words and separators, and the shape
+  of each header field.
 - It must have a group named `content` holding the free-text or variable part of the event, and
   a group named `ts` when lines carry a timestamp. Keep the header (timestamp, level, host, ids)
   in their own groups and the rest in `content`. `key=value` pairs with a fixed position get
