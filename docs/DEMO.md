@@ -8,39 +8,42 @@ issue for this file is #32.
 - Say only what was measured. If a number is not on the Benchmarks page, do not say it.
 - Screenshots and the projector must never show a key or a real IP: keep `.env` closed, and
   only show demo sources (their addresses are made up or pseudonymized).
-- Every step has a fallback for **no network** and for **no AI quota**. Decide before the
-  demo which mode you run (below), not halfway through.
+- Every step has a fallback for **no network** and for **no AI quota**. Today the demo runs in
+  mock mode only (see "Settings"), so neither changes anything yet.
 
 ## Readiness
 
 Check this table on the day; it changes as issues close. A step marked "not yet" is skipped
-or replaced by its fallback.
+or replaced by its fallback. **Nothing has been rehearsed yet**: "built" means the code is
+merged, not that the step was seen working end to end.
 
 | Step | Needs | State on 2026-12-01 |
 |---|---|---|
-| 1 The pain | Grafana, demo sources | ready |
-| 2 Live | Live page, Overview | ready |
-| 3 Attack: spike and new templates | `make attack`, Grafana Security / SSH | ready |
+| 1 The pain | Grafana, demo sources | built, not rehearsed |
+| 2 Live | Live page, Overview | built, not rehearsed |
+| 3 Attack: spike and new templates | `make attack`, Grafana Security / SSH | built, not rehearsed |
 | 3 Attack: incident card, pseudonymized attacker | D10 incidents (#11), D9 cleaning (#10) | not yet |
-| 4 Unseen format | `make unseen`, learner (mock fixture, or live LLM) | ready in mock |
-| 5 Ask | Ask page (mock answer, or live LLM) | ready in mock |
-| 6 Proof: benchmarks | D11 numbers (#12) | not yet: the page says "Not measured yet" |
+| 4 Unseen format | `make unseen`, learner (mock fixture) | built in mock, not rehearsed |
+| 5 Ask | Ask page (mock answer) | built in mock, not rehearsed |
+| 6 Proof: benchmarks | D11 numbers (#12), throughput view (PR #68) | not yet: the page says "Not measured yet" |
+| Live LLM in the gateway | gateway wiring of `sutra_ai::build` (Dharun) | not yet: the gateway always runs the mock |
 | Whole run on the demo laptop | D13 rehearsal (#14) | not yet |
 
-## Modes
+## Settings for the demo
 
-| Mode | `.env` | When |
-|---|---|---|
-| **Live** | `SUTRA_LLM_MODE=live`, key and models set | network checked at the venue, quota left today (at most 50 calls a day; check `GET /api/ai/usage` or the usage pill before starting) |
-| **Mock** (fallback) | `SUTRA_LLM_MODE=mock` | no network, TLS intercepted, or quota used up. Learning, naming and Ask answer from `fixtures/llm/`; everything else is the same |
+- `SUTRA_FIXTURE_ROUTES=0` in `.env`. With the default `1` the app replays static fixtures
+  instead of the run you are showing (the attack and the unseen sources would not appear).
+- `SUTRA_LLM_MODE=mock`. **Live mode is not available yet**: the gateway builds the mock AI
+  whatever `.env` says (it logs "SUTRA_LLM_MODE=live is not available until S1"). In mock
+  mode learning, naming and Ask answer from `fixtures/llm/`; everything else is real.
 
-Switching modes needs a restart: edit `.env`, then `make down && make up` and the warm-up
-again. So pick the mode before the warm-up.
+When live mode is wired, add it here with its checks: the LLM endpoint reachable from the
+venue network (`curl -sS -o /dev/null -w '%{http_code}\n' https://openrouter.ai/api/v1/models`
+prints 200; some campus firewalls intercept TLS, so keep a phone hotspot and never switch
+certificate checks off), and quota left today (`GET /api/ai/usage`, at most 50 calls a day).
+Until then there is nothing to fall back from: no network and no quota change nothing.
 
-Before presenting in live mode: check that the LLM endpoint is reachable from the venue
-network (`curl -sS -o /dev/null -w '%{http_code}\n' https://openrouter.ai/api/v1/models`
-should print 200). Some campus firewalls intercept TLS: keep a phone hotspot ready, and never
-switch certificate checks off.
+Changing `.env` needs a restart: `make down && make up` and the warm-up again.
 
 ## Before the audience comes in (10 minutes)
 
@@ -52,8 +55,10 @@ switch certificate checks off.
    make up
    ```
 
-2. **Warm up for at least 2 minutes.** New templates are not reported before that, so an
-   attack started too early shows nothing. Use the time to open the tabs below.
+2. **Warm up for at least 2 minutes.** Per #32, new templates are not reported before that
+   (the anomaly detector of D10, #11, is not merged yet, so check the real delay in the first
+   rehearsal and correct this line). An attack started too early shows nothing. Use the time to
+   open the tabs below.
 3. Open these tabs, in this order, on http://localhost:8080:
    1. Grafana Explore (`/grafana/explore`) with the Loki data source, query
       `{service=~"demo-apache|demo-ssh|demo-hadoop"}`
@@ -103,12 +108,13 @@ switch certificate checks off.
 - **Run**: `make unseen` (ground-station telemetry and ZooKeeper, formats no builtin knows).
 - **Show**: tab 6, Sources. `demo-groundstation` goes "learning" → "learned"; open it: the
   regex, the fields, and `operator` flagged sensitive.
-- **Say**: "Learned once from 20 masked sample lines; from now on every line is parsed in
-  Rust, with no further LLM calls."
-- **Fallback**: learning takes up to a minute in live mode. If it ends as "generic", say so
-  and switch to the mock spec (restart in mock mode after the demo; do not do it live).
-- **No network / no quota**: mock mode learns from `fixtures/llm/learn_demo-groundstation.json`
-  at once. Say "the spec the model produced in rehearsal", not "just now".
+- **Say** (mock mode, today): "This spec is what the model produced from 20 masked sample
+  lines in rehearsal; the gateway checked it against the real lines, and from now on every
+  line is parsed in Rust with no LLM calls." Do not say "just now": in mock mode it comes from
+  `fixtures/llm/learn_demo-groundstation.json`.
+- **Fallback**: if the source ends as "generic", say so in one sentence ("this one did not
+  learn; it still flows, unparsed") and go on to step 5. Do not restart during the demo.
+- **No network / no quota**: no change in mock mode.
 
 ### 5. Ask (45 s)
 
@@ -124,12 +130,14 @@ switch certificate checks off.
 
 ### 6. Proof (45 s)
 
-- **Show**: tab 8, Benchmarks: GA/PA on LogHub, LogSutra vs drain3 throughput (every dataset,
-  including any drain3 wins), the method and the architecture diagram.
+- **Show**: tab 8, Benchmarks: whatever the page shows on the day. With D11 (#12) and PR #68
+  merged that is GA/PA on LogHub and LogSutra vs drain3 throughput for every dataset,
+  including any drain3 wins; today it is "Not measured yet".
 - **Say**: only the numbers on the page. If it says "Not measured yet", say the grouping
   accuracy from the README instead and that throughput is still being measured.
-- **Close**: inline and on-prem; the LLM endpoint can point at a local model for air-gapped
-  use.
+- **Close**: "It runs inline and on-prem." Say that the LLM endpoint is designed to be
+  swappable for a local model, **as a design goal, not tested**: no local-model or air-gapped
+  run has been done, and live mode is not wired yet.
 - **No network / no quota**: no change.
 
 ## After the demo
@@ -141,6 +149,6 @@ switch certificate checks off.
 
 The acceptance for #32 is two rehearsals under 5 minutes each. Add a row per rehearsal.
 
-| Date | Who | Mode | Time | Problems |
-|---|---|---|---|---|
-| | | | | |
+| Date | Who | Time | Problems |
+|---|---|---|---|
+| | | | |
